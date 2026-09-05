@@ -58,3 +58,96 @@ export async function getGitHubRepository(
 
   return response.data;
 }
+
+export async function getRepositoryTree(
+  owner: string,
+  repo: string,
+  branch: string
+) {
+  const response = await octokit.rest.git.getTree({
+    owner,
+    repo,
+    tree_sha: branch,
+    recursive: "true",
+  });
+
+  return response.data.tree;
+}
+
+export async function getFileContent(
+  owner: string,
+  repo: string,
+  path: string,
+  ref: string
+) {
+  const response = await octokit.rest.repos.getContent({
+    owner,
+    repo,
+    path,
+    ref,
+  });
+
+  return response.data;
+}
+
+export async function getMergedPullRequests(
+  owner: string,
+  repo: string
+) {
+  const pullRequests = [];
+
+  for (let page = 1; page <= 2; page++) {
+    const response = await octokit.rest.pulls.list({
+      owner,
+      repo,
+      state: "closed",
+      sort: "updated",
+      direction: "desc",
+      per_page: 100,
+      page,
+    });
+
+    const merged = response.data.filter(
+      (pullRequest) => pullRequest.merged_at !== null
+    );
+
+    pullRequests.push(...merged);
+
+    if (response.data.length < 100) {
+      break;
+    }
+  }
+
+  return pullRequests.slice(0, 200);
+}
+
+export async function getIssues(
+  owner: string,
+  repo: string
+) {
+  const issues = [];
+
+  for (let page = 1; page <= 2; page++) {
+    const response = await octokit.rest.issues.listForRepo({
+      owner,
+      repo,
+      state: "all",
+      sort: "updated",
+      direction: "desc",
+      per_page: 100,
+      page,
+    });
+
+    const actualIssues = response.data.filter(
+      (issue) => !issue.pull_request
+    );
+
+    issues.push(...actualIssues);
+
+    if (response.data.length < 100) {
+      break;
+    }
+  }
+
+  return issues.slice(0, 200);
+}
