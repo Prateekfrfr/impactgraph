@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
-import { fileDependencies } from "@/db/schema";
+import { and, eq } from "drizzle-orm";
 import { analyzeSourceFile } from "@/lib/static-analysis";
-
+import {
+  chunks,
+  documents,
+  fileDependencies,
+  repositories,
+} from "@/db/schema";
+import { generateChunks } from "@/lib/chunking";
 import { db } from "@/db";
-import { documents, repositories } from "@/db/schema";
 import {
   getRepositoryTree,
   getFileContent,
@@ -61,6 +65,12 @@ export async function POST(
       .filter((item) => isAllowedFile(item.path!))
       .slice(0, 3000);
 
+    const knownPaths = new Set(
+      files
+        .map((file) => file.path)
+        .filter((path): path is string => Boolean(path))
+    );
+
     const cursor = Number(repository.indexingCursor ?? "0");
 
     const batch = files.slice(
@@ -84,25 +94,65 @@ export async function POST(
         !Array.isArray(contentData) &&
         contentData.type === "file" &&
         contentData.encoding === "base64" &&
-        contentData.content
+        contentData.content !== undefined
       ) {
         const content = Buffer.from(
           contentData.content,
           "base64"
         ).toString("utf-8");
 
-        await db.insert(documents).values({
-          repositoryId: id,
-          type: classifyFile(file.path),
-          externalId: file.path,
+        const staticAnalysis = analyzeSourceFile(
+          file.path,
+          content,
+          knownPaths
+        );
+
+        for (const dependency of staticAnalysis.imports) {
+          await db.insert(fileDependencies).values({
+            repositoryId: id,
+            sourcePath: dependency.sourcePath,
+            importedPath: dependency.importedPath,
+          });
+        }
+
+        const documentType = classifyFile(file.path);
+        const [document] = await db
+          .insert(documents)
+          .values({
+            repositoryId: id,
+            type: documentType,
+            externalId: file.path,
+            path: file.path,
+            title: file.path.split("/").pop() ?? file.path,
+            content,
+            sha: file.sha,
+            metadata: {
+              language: file.path.split(".").pop() ?? null,
+            },
+          })
+          .returning();
+
+        const generatedChunks = generateChunks({
+          documentType,
           path: file.path,
           title: file.path.split("/").pop() ?? file.path,
           content,
-          sha: file.sha,
-          metadata: {
-            language: file.path.split(".").pop() ?? null,
-          },
+          analysis: staticAnalysis,
         });
+
+        if (generatedChunks.length > 0) {
+          await db.insert(chunks).values(
+            generatedChunks.map((chunk) => ({
+              documentId: document.id,
+              content: chunk.content,
+              chunkType: chunk.chunkType,
+              symbolName: chunk.symbolName ?? null,
+              startLine: chunk.startLine ?? null,
+              endLine: chunk.endLine ?? null,
+              metadata: chunk.metadata ?? null,
+            }))
+          );
+        }
       }
     }
 
@@ -110,13 +160,18 @@ export async function POST(
     const done = nextCursor >= files.length;
 
     if (done) {
-      const [existingPr] = await db
+      const [existingPullRequest] = await db
         .select({ id: documents.id })
         .from(documents)
-        .where(eq(documents.repositoryId, id))
+        .where(
+          and(
+            eq(documents.repositoryId, id),
+            eq(documents.type, "pull_request")
+          )
+        )
         .limit(1);
 
-      if (!existingPr) {
+      if (!existingPullRequest) {
         const pullRequests = await getMergedPullRequests(
           owner,
           repo
@@ -137,7 +192,17 @@ export async function POST(
             },
           });
         }
+      }
 
+      const [existingIssue] = await db
+        .select({ id: documents.id })
+        .from(documents)
+        .where(
+          and(eq(documents.repositoryId, id), eq(documents.type, "issue"))
+        )
+        .limit(1);
+
+      if (!existingIssue) {
         const issues = await getIssues(owner, repo);
 
         for (const issue of issues) {
@@ -179,6 +244,12 @@ export async function POST(
     });
   } catch (error) {
     console.error("Indexing failed:", error);
+
+    const { id } = await params;
+    await db
+      .update(repositories)
+      .set({ indexingStatus: "pending" })
+      .where(eq(repositories.id, id));
 
     return NextResponse.json(
       { error: "Failed to index repository" },

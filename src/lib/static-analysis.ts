@@ -100,6 +100,16 @@ function getLineNumber(node: {
   };
 }
 
+function getLiteralModuleSpecifier(declaration: {
+  getModuleSpecifierValue(): string | undefined;
+}) {
+  try {
+    return declaration.getModuleSpecifierValue();
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Runs static analysis against one repository source file.
  *
@@ -134,7 +144,11 @@ export function analyzeSourceFile(
   const imports: ImportDependency[] = [];
 
   for (const declaration of sourceFile.getImportDeclarations()) {
-    const moduleSpecifier = declaration.getModuleSpecifierValue();
+    const moduleSpecifier = getLiteralModuleSpecifier(declaration);
+
+    if (!moduleSpecifier) {
+      continue;
+    }
 
     const importedPath = resolveRelativeImport(
       normalizedSourcePath,
@@ -153,7 +167,7 @@ export function analyzeSourceFile(
   }
 
   for (const declaration of sourceFile.getExportDeclarations()) {
-    const moduleSpecifier = declaration.getModuleSpecifierValue();
+    const moduleSpecifier = getLiteralModuleSpecifier(declaration);
 
     if (!moduleSpecifier) {
       continue;
