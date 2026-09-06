@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
+import { fileDependencies } from "@/db/schema";
+import { analyzeSourceFile } from "@/lib/static-analysis";
 
 import { db } from "@/db";
 import { documents, repositories } from "@/db/schema";
