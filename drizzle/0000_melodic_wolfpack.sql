@@ -90,7 +90,9 @@ CREATE TABLE "repositories" (
 	"indexing_status" text DEFAULT 'pending' NOT NULL,
 	"indexed_file_count" integer DEFAULT 0 NOT NULL,
 	"indexing_cursor" text,
-	"last_indexed_at" timestamp
+	"last_indexed_at" timestamp,
+	"embedding_status" text DEFAULT 'idle' NOT NULL,
+	"embedding_started_at" timestamp
 );
 --> statement-breakpoint
 ALTER TABLE "analyses" ADD CONSTRAINT "analyses_repository_id_repositories_id_fk" FOREIGN KEY ("repository_id") REFERENCES "public"."repositories"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

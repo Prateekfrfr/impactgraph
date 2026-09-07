@@ -37,6 +37,10 @@ export const repositories = pgTable("repositories", {
   indexingCursor: text("indexing_cursor"),
 
   lastIndexedAt: timestamp("last_indexed_at"),
+
+  embeddingStatus: text("embedding_status").notNull().default("idle"),
+
+  embeddingStartedAt: timestamp("embedding_started_at"),
 });
 
 
