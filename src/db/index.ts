@@ -1,4 +1,3 @@
-import "server-only";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 
@@ -11,4 +10,8 @@ if (!connectionString) {
 const client = postgres(connectionString);
 
 export const db = drizzle(client);
+
+export async function closeDb() {
+  await client.end();
+}
 
