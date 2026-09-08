@@ -118,7 +118,21 @@ export async function getMergedPullRequests(
     }
   }
 
-  return pullRequests.slice(0, 200);
+  const mergedPullRequests = pullRequests.slice(0, 200);
+
+  // The list endpoint does not reliably include changed_files. Fetch the
+  // pull-request detail so historical documents retain the full PR shape.
+  return Promise.all(
+    mergedPullRequests.map(async (pullRequest) => {
+      const response = await octokit.rest.pulls.get({
+        owner,
+        repo,
+        pull_number: pullRequest.number,
+      });
+
+      return response.data;
+    })
+  );
 }
 
 export async function getIssues(

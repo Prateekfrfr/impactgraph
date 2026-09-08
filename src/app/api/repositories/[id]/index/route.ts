@@ -15,14 +15,13 @@ import { generateChunks } from "@/lib/chunking";
 import {
   getRepositoryTree,
   getFileContent,
-  getMergedPullRequests,
-  getIssues,
 } from "@/lib/github";
 
 import {
   classifyFile,
   isAllowedFile,
 } from "@/lib/ingestion";
+import { syncHistoricalDocuments } from "@/lib/historical-ingestion";
 
 const FILE_BATCH_SIZE = 25;
 
@@ -47,9 +46,16 @@ export async function POST(
     }
 
     if (repository.indexingStatus === "ready") {
+      const historical = await syncHistoricalDocuments(
+        id,
+        repository.owner,
+        repository.name
+      );
+
       return NextResponse.json({
         done: true,
         progress: 100,
+        ...historical,
       });
     }
 
@@ -227,101 +233,7 @@ export async function POST(
       nextCursor >= files.length;
 
     if (done) {
-      const [existingPullRequest] =
-        await db
-          .select({
-            id: documents.id,
-          })
-          .from(documents)
-          .where(
-            and(
-              eq(
-                documents.repositoryId,
-                id
-              ),
-              eq(
-                documents.type,
-                "pull_request"
-              )
-            )
-          )
-          .limit(1);
-
-      if (!existingPullRequest) {
-        const pullRequests =
-          await getMergedPullRequests(
-            owner,
-            repo
-          );
-
-        for (const pr of pullRequests) {
-          await db
-            .insert(documents)
-            .values({
-              repositoryId: id,
-              type: "pull_request",
-              externalId:
-                String(pr.number),
-              path: null,
-              title: pr.title ?? null,
-              content: pr.body ?? "",
-              sha: null,
-              metadata: {
-                htmlUrl: pr.html_url,
-              },
-            });
-        }
-      }
-
-      const [existingIssue] =
-        await db
-          .select({
-            id: documents.id,
-          })
-          .from(documents)
-          .where(
-            and(
-              eq(
-                documents.repositoryId,
-                id
-              ),
-              eq(
-                documents.type,
-                "issue"
-              )
-            )
-          )
-          .limit(1);
-
-      if (!existingIssue) {
-        const issues =
-          await getIssues(
-            owner,
-            repo
-          );
-
-        for (const issue of issues) {
-          await db
-            .insert(documents)
-            .values({
-              repositoryId: id,
-              type: "issue",
-              externalId:
-                String(issue.number),
-              path: null,
-              title:
-                issue.title ?? null,
-              content:
-                issue.body ?? "",
-              sha: null,
-              metadata: {
-                labels: issue.labels,
-                htmlUrl:
-                  issue.html_url,
-              },
-            });
-        }
-      }
+      await syncHistoricalDocuments(id, owner, repo);
     }
 
     await db
