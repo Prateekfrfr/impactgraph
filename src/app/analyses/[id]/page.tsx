@@ -1,0 +1,29 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+type Evidence = { relevanceScore: number | null; snippet: string | null; document: { path: string | null; sha: string | null }; chunk: { startLine: number | null; endLine: number | null } };
+type Finding = { finding: { id: string; component: string | null; filePath: string | null; impactType: string | null; confidence: number | null; reason: string | null; verified: boolean }; evidence: Evidence[] };
+type Report = { analysis: { riskScore: number | null; summary: string | null }; repository?: { owner: string; name: string; defaultBranch: string | null }; findings: Finding[] };
+
+export default function AnalysisReportPage({ params }: { params: Promise<{ id: string }> }) {
+  const [report, setReport] = useState<Report | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    params.then(({ id }) => fetch(`/api/analyses/${id}`).then(async (response) => {
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Could not load report");
+      setReport(data);
+    }).catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load report")));
+  }, [params]);
+
+  if (error) return <main className="min-h-screen bg-zinc-950 p-8 text-rose-300">{error}</main>;
+  if (!report) return <main className="min-h-screen animate-pulse bg-zinc-950 p-8 text-slate-500">Loading impact report…</main>;
+
+  const score = report.analysis.riskScore ?? 0;
+  const risk = score >= 70 ? { label: "High blast radius / breaking change potential", classes: "border-rose-500/40 bg-rose-950/30 text-rose-400" } : score >= 30 ? { label: "Moderate impact / regression potential", classes: "border-amber-500/40 bg-amber-950/30 text-amber-400" } : { label: "Minimal blast radius", classes: "border-emerald-500/40 bg-emerald-950/30 text-emerald-400" };
+  const summary = report.analysis.summary || (report.findings.length === 0 ? "No grounded findings were returned. This is inconclusive, not proof that the change is safe. Confirm that the changed files are supported and embeddings are complete, then rerun the analysis." : "No summary was generated.");
+
+  return <main className="min-h-screen bg-zinc-950 px-6 py-10 text-slate-100"><div className="mx-auto max-w-6xl"><a href="/analyze" className="font-mono text-xs uppercase tracking-[0.25em] text-indigo-300">← New analysis</a><div className="mt-8 grid gap-6 lg:grid-cols-[280px_1fr]"><section className={`border p-6 ${risk.classes}`}><p className="font-mono text-xs uppercase tracking-widest text-slate-400">Risk score</p><div className="mt-4 text-7xl font-semibold">{score}</div><p className="mt-3 text-sm">{risk.label}</p></section><section className="border border-slate-800 bg-slate-900/50 p-6"><p className="font-mono text-xs uppercase tracking-widest text-slate-500">Executive summary</p><p className="mt-4 leading-7 text-slate-300">{summary}</p></section></div><div className="mt-10 space-y-5"><h2 className="font-mono text-xs uppercase tracking-widest text-slate-400">Findings / {report.findings.length}</h2>{report.findings.length === 0 && <div className="border border-dashed border-amber-500/50 bg-amber-950/10 p-5 text-sm text-amber-200"><p className="font-medium">Analysis inconclusive</p><p className="mt-2 text-amber-200/70">The model did not produce a grounded explanation. The change may still be risky.</p></div>}{report.findings.slice().sort((a, b) => (b.finding.confidence ?? 0) - (a.finding.confidence ?? 0)).map(({ finding, evidence }) => <article key={finding.id} className={`border p-5 ${finding.verified ? "border-emerald-500/30 bg-slate-900/50" : "border-dashed border-amber-500/50 bg-amber-950/10 opacity-90"}`}><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-medium">{finding.component || "Unscoped component"}</h3><code className="text-xs text-indigo-300">{finding.filePath || "unknown path"}</code></div><div className="flex items-center gap-2"><span className="border border-slate-700 px-2 py-1 font-mono text-xs text-slate-300">{finding.impactType || "IMPACT"}</span><span className={`px-2 py-1 font-mono text-xs ${finding.verified ? "bg-emerald-950/40 text-emerald-300" : "bg-amber-950/40 text-amber-300"}`}>{finding.verified ? "Verified" : "Unverified claim"}</span></div></div><p className="mt-4 text-slate-300">{finding.reason || "No explanation was generated."}</p><div className="mt-4 h-1 bg-slate-800"><div className="h-1 bg-indigo-400" style={{ width: `${Math.round((finding.confidence ?? 0) * 100)}%` }} /></div><p className="mt-2 font-mono text-xs text-slate-500">Confidence {Math.round((finding.confidence ?? 0) * 100)}%</p>{evidence.length > 0 && <details className="mt-5 border-t border-slate-800 pt-4"><summary className="cursor-pointer font-mono text-xs uppercase tracking-widest text-slate-400">Evidence / {evidence.length}</summary><div className="mt-3 space-y-3">{evidence.map((item, index) => { const href = report.repository && item.document.path ? `https://github.com/${report.repository.owner}/${report.repository.name}/blob/${item.document.sha || report.repository.defaultBranch || "main"}/${item.document.path}#L${item.chunk.startLine ?? 1}-L${item.chunk.endLine ?? item.chunk.startLine ?? 1}` : null; return <div key={index} className="border border-slate-800 bg-zinc-950 p-3"><div className="flex justify-between font-mono text-xs text-indigo-300">{href ? <a href={href} target="_blank" rel="noreferrer" className="underline">{item.document.path}</a> : <span>{item.document.path}</span>}<span>score {item.relevanceScore?.toFixed(3) ?? "—"}</span></div><pre className="mt-3 overflow-x-auto whitespace-pre-wrap text-xs leading-6 text-slate-300">{item.snippet}</pre></div>; })}</div></details>}</article>)}</div></div></main>;
+}

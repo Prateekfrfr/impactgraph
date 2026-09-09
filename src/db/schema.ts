@@ -240,6 +240,12 @@ export const evalRuns = pgTable("eval_runs", {
 
   groundingRate: real("grounding_rate"),
 
+  totalCases: integer("total_cases").notNull().default(0),
+
+  cursor: integer("cursor").notNull().default(0),
+
+  status: text("status").notNull().default("pending"),
+
   createdAt: timestamp("created_at")
     .notNull()
     .defaultNow(),
@@ -260,9 +266,21 @@ export const evalCases = pgTable("eval_cases", {
 
   prNumber: integer("pr_number").notNull(),
 
+  prTitle: text("pr_title"),
+
   predictedFiles: jsonb("predicted_files"),
 
   actualFiles: jsonb("actual_files"),
 
   hit: boolean("hit"),
+
+  hitAt5: boolean("hit_at_5"),
+
+  hitAt10: boolean("hit_at_10"),
+
+  reciprocalRank: real("reciprocal_rank"),
+
+  groundingVerifiedCount: integer("grounding_verified_count").notNull().default(0),
+
+  groundingTotalCount: integer("grounding_total_count").notNull().default(0),
 });

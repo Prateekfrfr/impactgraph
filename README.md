@@ -34,3 +34,42 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+# ImpactGraph
+
+ImpactGraph predicts code impact before merge by combining repository indexing,
+AST dependency context, hybrid retrieval, LLM analysis, and post-generation
+grounding verification.
+
+## Flow
+
+```text
+GitHub repository
+  -> source / PR / issue documents
+  -> structure-aware chunks + embeddings
+  -> semantic + lexical + dependency retrieval
+  -> Gemini impact findings
+  -> exact retrieved-chunk grounding verification
+  -> report and held-out evaluation metrics
+```
+
+## Run locally
+
+```powershell
+npm install
+npm run dev
+```
+
+Required environment variables are `DATABASE_URL`, `GITHUB_TOKEN`, and
+`GEMINI_API_KEY`. `GEMINI_ANALYSIS_MODEL` is optional and defaults to
+`gemini-2.5-flash`.
+
+The normal workflow is:
+
+1. Connect a public repository.
+2. Complete indexing and embedding backfill.
+3. Open `/analyze` and submit a description or historical merged PR.
+4. Review the grounded report at `/analyses/[id]`.
+5. Run the held-out benchmark from `/eval`.
+
+Evaluation batches process five historical PRs per request and persist
+Recall@5, Recall@10, MRR, and grounding rate in `eval_runs`.

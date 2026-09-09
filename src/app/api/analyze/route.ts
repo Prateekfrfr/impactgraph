@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { db } from "@/db";
 import {
   analyses,
+  documents,
   evidence,
   findings,
   repositories,
@@ -11,6 +12,8 @@ import {
 
 import { retrieveRelevantChunks } from "@/lib/retrieval";
 import { analyzeChange } from "@/lib/analysis";
+import { verifyFinding } from "@/lib/grounding";
+import { getPullRequest, getPullRequestFiles } from "@/lib/github";
 
 export async function POST(request: Request) {
   try {
@@ -19,6 +22,7 @@ export async function POST(request: Request) {
     const repositoryId = body?.repositoryId;
     const inputType = body?.inputType;
     const description = body?.description;
+    const prNumber = body?.prNumber;
 
     if (
       typeof repositoryId !== "string" ||
@@ -51,6 +55,13 @@ export async function POST(request: Request) {
       );
     }
 
+    if (inputType === "pr" && !Number.isInteger(Number(prNumber))) {
+      return NextResponse.json(
+        { error: "prNumber is required for PR analysis" },
+        { status: 400 }
+      );
+    }
+
     const [repository] = await db
       .select()
       .from(repositories)
@@ -74,11 +85,45 @@ export async function POST(request: Request) {
       );
     }
 
-    const changeText = description.trim();
+    let changeText = typeof description === "string" ? description.trim() : "";
+    let changedPaths: string[] = [];
+    if (inputType === "pr") {
+      const [pullRequest] = await db
+        .select({ title: documents.title, content: documents.content })
+        .from(documents)
+        .where(
+          and(
+            eq(documents.repositoryId, repositoryId),
+            eq(documents.type, "pull_request"),
+            eq(documents.externalId, String(prNumber))
+          )
+        )
+        .limit(1);
+
+      const githubPullRequest = await getPullRequest(repository.owner, repository.name, Number(prNumber));
+      const changedFiles = await getPullRequestFiles(repository.owner, repository.name, Number(prNumber));
+      changedPaths = changedFiles.map((file) => file.filename);
+      const patchContext = changedFiles
+        .slice(0, 50)
+        .map((file) => [
+          `FILE: ${file.filename}`,
+          file.status ? `STATUS: ${file.status}` : null,
+          file.patch ? `PATCH:\n${file.patch.slice(0, 3000)}` : null,
+        ].filter(Boolean).join("\n"))
+        .join("\n\n---\n\n")
+        .slice(0, 20000);
+
+      changeText = [
+        githubPullRequest.title ?? pullRequest?.title,
+        githubPullRequest.body ?? pullRequest?.content,
+        changedFiles.length > 0 ? `Changed files:\n${patchContext}` : null,
+      ].filter(Boolean).join("\n\n").trim();
+    }
 
     const retrievedChunks = await retrieveRelevantChunks({
       repositoryId,
       query: changeText,
+      paths: changedPaths,
     });
 
     if (retrievedChunks.length === 0) {
@@ -109,6 +154,7 @@ export async function POST(request: Request) {
         repositoryId,
         inputType,
         inputText: changeText,
+        prNumber: inputType === "pr" ? Number(prNumber) : null,
         riskScore: result.risk_score,
         summary:
           result.findings.length > 0
@@ -126,14 +172,15 @@ export async function POST(request: Request) {
         chunk,
       ])
     );
+    const retrievedChunkIds = new Set(retrievedById.keys());
 
     const createdFindings = [];
 
     for (const finding of result.findings) {
-      const validEvidenceIds =
-        finding.evidence_ids.filter((id) =>
-          retrievedById.has(id)
-        );
+      const grounding = verifyFinding(
+        finding,
+        retrievedChunkIds
+      );
 
       const [savedFinding] = await db
         .insert(findings)
@@ -144,11 +191,11 @@ export async function POST(request: Request) {
           impactType: finding.impact_type,
           confidence: finding.confidence,
           reason: finding.reason,
-          verified: false,
+          verified: grounding.verified,
         })
         .returning();
 
-      for (const evidenceId of validEvidenceIds) {
+      for (const evidenceId of grounding.validEvidenceIds) {
         const chunk = retrievedById.get(evidenceId)!;
 
         await db.insert(evidence).values({
@@ -162,12 +209,15 @@ export async function POST(request: Request) {
 
       createdFindings.push({
         ...savedFinding,
-        evidenceIds: validEvidenceIds,
+        evidenceIds: grounding.validEvidenceIds,
+        invalidEvidenceIds:
+          grounding.invalidEvidenceIds,
       });
     }
 
     return NextResponse.json(
       {
+        analysisId: analysis.id,
         analysis,
         findings: createdFindings,
         retrievedEvidence: retrievedChunks,

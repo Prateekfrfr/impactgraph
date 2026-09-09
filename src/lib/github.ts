@@ -135,6 +135,36 @@ export async function getMergedPullRequests(
   );
 }
 
+export async function getOpenPullRequests(
+  owner: string,
+  repo: string
+) {
+  const response = await octokit.rest.pulls.list({
+    owner,
+    repo,
+    state: "open",
+    sort: "updated",
+    direction: "desc",
+    per_page: 100,
+  });
+
+  return response.data;
+}
+
+export async function getPullRequest(
+  owner: string,
+  repo: string,
+  pullNumber: number
+) {
+  const response = await octokit.rest.pulls.get({
+    owner,
+    repo,
+    pull_number: pullNumber,
+  });
+
+  return response.data;
+}
+
 export async function getIssues(
   owner: string,
   repo: string
@@ -164,4 +194,27 @@ export async function getIssues(
   }
 
   return issues.slice(0, 200);
+}
+
+export async function getPullRequestFiles(
+  owner: string,
+  repo: string,
+  pullNumber: number
+) {
+  const files = [];
+
+  for (let page = 1; page <= 3; page++) {
+    const response = await octokit.rest.pulls.listFiles({
+      owner,
+      repo,
+      pull_number: pullNumber,
+      per_page: 100,
+      page,
+    });
+
+    files.push(...response.data);
+    if (response.data.length < 100) break;
+  }
+
+  return files;
 }

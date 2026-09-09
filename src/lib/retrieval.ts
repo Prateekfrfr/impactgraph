@@ -170,7 +170,12 @@ async function getLexicalCandidates(
       ts_rank(
         to_tsvector(
           'english',
-          coalesce(c.content, '')
+          regexp_replace(
+            coalesce(c.content, ''),
+            '([^[:space:]]{255})[^[:space:]]+',
+            ' ',
+            'g'
+          )
         ),
         plainto_tsquery(
           'english',
@@ -185,7 +190,12 @@ async function getLexicalCandidates(
       AND c.embedding IS NOT NULL
       AND to_tsvector(
         'english',
-        coalesce(c.content, '')
+        regexp_replace(
+          coalesce(c.content, ''),
+          '([^[:space:]]{255})[^[:space:]]+',
+          ' ',
+          'g'
+        )
       ) @@ plainto_tsquery(
         'english',
         ${query}
@@ -195,6 +205,33 @@ async function getLexicalCandidates(
   `);
 
   return rows;
+}
+
+async function getChangedFileCandidates(
+  repositoryId: string,
+  paths: string[]
+) {
+  if (paths.length === 0) return [];
+
+  return db.execute<DatabaseRow>(sql`
+    SELECT
+      c.id AS chunk_id,
+      c.document_id,
+      d.path,
+      d.title,
+      c.chunk_type,
+      c.symbol_name,
+      c.start_line,
+      c.end_line,
+      c.content
+    FROM chunks c
+    INNER JOIN documents d ON d.id = c.document_id
+    WHERE d.repository_id = ${repositoryId}
+      AND d.path IN (${sql.join(paths.map((path) => sql`${path}`), sql`, `)})
+      AND c.embedding IS NOT NULL
+    ORDER BY d.path, c.start_line NULLS FIRST
+    LIMIT 50
+  `);
 }
 
 async function getStructuralEdges(
@@ -263,9 +300,11 @@ async function getRecencyDates(
 export async function retrieveRelevantChunks({
   repositoryId,
   query,
+  paths = [],
 }: {
   repositoryId: string;
   query: string;
+  paths?: string[];
 }): Promise<RetrievalResult[]> {
   const trimmedQuery = query.trim();
 
@@ -281,6 +320,7 @@ export async function retrieveRelevantChunks({
   const [
     semanticCandidates,
     lexicalCandidates,
+    changedFileCandidates,
   ] = await Promise.all([
     getSemanticCandidates(
       repositoryId,
@@ -290,6 +330,7 @@ export async function retrieveRelevantChunks({
       repositoryId,
       trimmedQuery
     ),
+    getChangedFileCandidates(repositoryId, paths),
   ]);
 
   const candidates = new Map<
@@ -401,6 +442,32 @@ export async function retrieveRelevantChunks({
       }
     }
   );
+
+  changedFileCandidates.forEach((candidate) => {
+    const existing = candidates.get(candidate.chunk_id);
+    if (existing) {
+      existing.structuralScore = 1;
+      return;
+    }
+
+    candidates.set(candidate.chunk_id, {
+      chunkId: candidate.chunk_id,
+      documentId: candidate.document_id,
+      path: candidate.path,
+      title: candidate.title,
+      chunkType: candidate.chunk_type,
+      symbolName: candidate.symbol_name,
+      startLine: candidate.start_line,
+      endLine: candidate.end_line,
+      content: candidate.content,
+      semanticScore: 0,
+      lexicalScore: 0,
+      structuralScore: 1,
+      recencyScore: 0,
+      score: 0,
+      sourcePath: candidate.path,
+    });
+  });
 
   const seedPaths = Array.from(
     candidates.values()
