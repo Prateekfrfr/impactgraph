@@ -118,51 +118,7 @@ export async function getMergedPullRequests(
     }
   }
 
-  const mergedPullRequests = pullRequests.slice(0, 200);
-
-  // The list endpoint does not reliably include changed_files. Fetch the
-  // pull-request detail so historical documents retain the full PR shape.
-  return Promise.all(
-    mergedPullRequests.map(async (pullRequest) => {
-      const response = await octokit.rest.pulls.get({
-        owner,
-        repo,
-        pull_number: pullRequest.number,
-      });
-
-      return response.data;
-    })
-  );
-}
-
-export async function getOpenPullRequests(
-  owner: string,
-  repo: string
-) {
-  const response = await octokit.rest.pulls.list({
-    owner,
-    repo,
-    state: "open",
-    sort: "updated",
-    direction: "desc",
-    per_page: 100,
-  });
-
-  return response.data;
-}
-
-export async function getPullRequest(
-  owner: string,
-  repo: string,
-  pullNumber: number
-) {
-  const response = await octokit.rest.pulls.get({
-    owner,
-    repo,
-    pull_number: pullNumber,
-  });
-
-  return response.data;
+  return pullRequests.slice(0, 200);
 }
 
 export async function getIssues(
@@ -196,25 +152,26 @@ export async function getIssues(
   return issues.slice(0, 200);
 }
 
-export async function getPullRequestFiles(
+export async function getPullRequest(
   owner: string,
   repo: string,
   pullNumber: number
 ) {
-  const files = [];
+  const response = await octokit.rest.pulls.get({
+    owner,
+    repo,
+    pull_number: pullNumber,
+  });
 
-  for (let page = 1; page <= 3; page++) {
-    const response = await octokit.rest.pulls.listFiles({
-      owner,
-      repo,
-      pull_number: pullNumber,
-      per_page: 100,
-      page,
-    });
+  return response.data;
+}
 
-    files.push(...response.data);
-    if (response.data.length < 100) break;
-  }
+export async function getOpenPullRequests(owner: string, repo: string) {
+  const response = await octokit.rest.pulls.list({ owner, repo, state: "open", per_page: 50, sort: "updated", direction: "desc" });
+  return response.data;
+}
 
-  return files;
+export async function getPullRequestFiles(owner: string, repo: string, pullNumber: number) {
+  const response = await octokit.rest.pulls.listFiles({ owner, repo, pull_number: pullNumber, per_page: 100 });
+  return response.data;
 }

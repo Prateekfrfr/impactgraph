@@ -1,10 +1,10 @@
+
 import { NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 
 import { db } from "@/db";
 import {
   analyses,
-  documents,
   evidence,
   findings,
   repositories,
@@ -12,17 +12,24 @@ import {
 
 import { retrieveRelevantChunks } from "@/lib/retrieval";
 import { analyzeChange } from "@/lib/analysis";
-import { verifyFinding } from "@/lib/grounding";
+import { requireUser } from "@/lib/auth";
 import { getPullRequest, getPullRequestFiles } from "@/lib/github";
+import { verifyFinding } from "@/lib/grounding";
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
+    const user = await requireUser();
+    let body: Record<string, unknown>;
+    try {
+      body = await request.json() as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: "Request body must be valid JSON" }, { status: 400 });
+    }
 
     const repositoryId = body?.repositoryId;
     const inputType = body?.inputType;
     const description = body?.description;
-    const prNumber = body?.prNumber;
+    const requestedPrNumber = body?.prNumber;
 
     if (
       typeof repositoryId !== "string" ||
@@ -44,28 +51,22 @@ export async function POST(request: Request) {
       );
     }
 
-    if (
-      inputType === "description" &&
-      (typeof description !== "string" ||
-        !description.trim())
-    ) {
+    if (inputType === "description" && (typeof description !== "string" || !description.trim())) {
       return NextResponse.json(
         { error: "description is required" },
         { status: 400 }
       );
     }
 
-    if (inputType === "pr" && !Number.isInteger(Number(prNumber))) {
-      return NextResponse.json(
-        { error: "prNumber is required for PR analysis" },
-        { status: 400 }
-      );
+    const prNumber = inputType === "pr" && Number.isInteger(Number(requestedPrNumber)) && Number(requestedPrNumber) >= 1 ? Number(requestedPrNumber) : null;
+    if (inputType === "pr" && prNumber === null) {
+      return NextResponse.json({ error: "A valid pull request number is required" }, { status: 400 });
     }
 
     const [repository] = await db
       .select()
       .from(repositories)
-      .where(eq(repositories.id, repositoryId))
+      .where(and(eq(repositories.id, repositoryId), eq(repositories.userId, user.id)))
       .limit(1);
 
     if (!repository) {
@@ -87,38 +88,15 @@ export async function POST(request: Request) {
 
     let changeText = typeof description === "string" ? description.trim() : "";
     let changedPaths: string[] = [];
-    if (inputType === "pr") {
-      const [pullRequest] = await db
-        .select({ title: documents.title, content: documents.content })
-        .from(documents)
-        .where(
-          and(
-            eq(documents.repositoryId, repositoryId),
-            eq(documents.type, "pull_request"),
-            eq(documents.externalId, String(prNumber))
-          )
-        )
-        .limit(1);
-
-      const githubPullRequest = await getPullRequest(repository.owner, repository.name, Number(prNumber));
-      const changedFiles = await getPullRequestFiles(repository.owner, repository.name, Number(prNumber));
-      changedPaths = changedFiles.map((file) => file.filename);
-      const patchContext = changedFiles
-        .slice(0, 50)
-        .map((file) => [
-          `FILE: ${file.filename}`,
-          file.status ? `STATUS: ${file.status}` : null,
-          file.patch ? `PATCH:\n${file.patch.slice(0, 3000)}` : null,
-        ].filter(Boolean).join("\n"))
-        .join("\n\n---\n\n")
-        .slice(0, 20000);
-
-      changeText = [
-        githubPullRequest.title ?? pullRequest?.title,
-        githubPullRequest.body ?? pullRequest?.content,
-        changedFiles.length > 0 ? `Changed files:\n${patchContext}` : null,
-      ].filter(Boolean).join("\n\n").trim();
+    if (inputType === "pr" && prNumber !== null) {
+      const [pullRequest, files] = await Promise.all([
+        getPullRequest(repository.owner, repository.name, prNumber),
+        getPullRequestFiles(repository.owner, repository.name, prNumber),
+      ]);
+      changedPaths = files.map((file) => file.filename).filter(Boolean);
+      changeText = [pullRequest.title, pullRequest.body, `Changed files:\n${changedPaths.join("\n")}`].filter(Boolean).join("\n\n");
     }
+    if (!changeText) return NextResponse.json({ error: "The change description is empty" }, { status: 400 });
 
     const retrievedChunks = await retrieveRelevantChunks({
       repositoryId,
@@ -154,15 +132,12 @@ export async function POST(request: Request) {
         repositoryId,
         inputType,
         inputText: changeText,
-        prNumber: inputType === "pr" ? Number(prNumber) : null,
+        prNumber,
         riskScore: result.risk_score,
         summary:
           result.findings.length > 0
-            ? result.findings
-                .map((finding) => finding.reason)
-                .slice(0, 3)
-                .join(" ")
-            : "No significant impact findings were identified.",
+            ? `${result.findings.length} finding${result.findings.length === 1 ? "" : "s"} were generated from the retrieved repository context.`
+            : "No actionable findings were generated from the retrieved repository context. This is not proof that the change is risk-free; inspect the coverage and evidence before merging.",
       })
       .returning();
 
@@ -172,15 +147,12 @@ export async function POST(request: Request) {
         chunk,
       ])
     );
-    const retrievedChunkIds = new Set(retrievedById.keys());
 
     const createdFindings = [];
 
     for (const finding of result.findings) {
-      const grounding = verifyFinding(
-        finding,
-        retrievedChunkIds
-      );
+      const grounding = verifyFinding(finding, new Set(retrievedById.keys()));
+      const validEvidenceIds = grounding.validEvidenceIds;
 
       const [savedFinding] = await db
         .insert(findings)
@@ -195,7 +167,7 @@ export async function POST(request: Request) {
         })
         .returning();
 
-      for (const evidenceId of grounding.validEvidenceIds) {
+      for (const evidenceId of validEvidenceIds) {
         const chunk = retrievedById.get(evidenceId)!;
 
         await db.insert(evidence).values({
@@ -209,9 +181,7 @@ export async function POST(request: Request) {
 
       createdFindings.push({
         ...savedFinding,
-        evidenceIds: grounding.validEvidenceIds,
-        invalidEvidenceIds:
-          grounding.invalidEvidenceIds,
+        evidenceIds: validEvidenceIds,
       });
     }
 
@@ -225,6 +195,9 @@ export async function POST(request: Request) {
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof Error && error.message === "UNAUTHENTICATED") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
     console.error("POST /api/analyze failed:", error);
 
     return NextResponse.json(

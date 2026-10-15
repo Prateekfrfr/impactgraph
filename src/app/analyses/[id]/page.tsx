@@ -1,14 +1,33 @@
 "use client";
+import { useEffect, useMemo, useState } from "react";
+import { ImpactMap } from "@/components/impact-map";
 
-import { useEffect, useState } from "react";
+type Evidence = {
+  relevanceScore: number | null;
+  snippet: string | null;
+  document: { path: string | null; sha: string | null } | null;
+  chunk: { startLine: number | null; endLine: number | null } | null;
+};
+type Finding = {
+  finding: { id: string; component: string | null; filePath: string | null; impactType: string | null; confidence: number | null; reason: string | null; verified: boolean };
+  evidence: Evidence[];
+};
+type Report = {
+  analysis: { id: string; inputType: string; inputText: string | null; prNumber: number | null; riskScore: number | null; summary: string | null };
+  repository?: { owner: string; name: string; defaultBranch: string | null };
+  findings: Finding[];
+  dependencies: { sourcePath: string; importedPath: string }[];
+};
 
-type Evidence = { relevanceScore: number | null; snippet: string | null; document: { path: string | null; sha: string | null }; chunk: { startLine: number | null; endLine: number | null } };
-type Finding = { finding: { id: string; component: string | null; filePath: string | null; impactType: string | null; confidence: number | null; reason: string | null; verified: boolean }; evidence: Evidence[] };
-type Report = { analysis: { riskScore: number | null; summary: string | null }; repository?: { owner: string; name: string; defaultBranch: string | null }; findings: Finding[] };
+function riskLabel(score: number) {
+  return score >= 70 ? { label: "High risk", color: "var(--high)" } : score >= 30 ? { label: "Moderate risk", color: "var(--medium)" } : { label: "Lower risk", color: "var(--low)" };
+}
 
 export default function AnalysisReportPage({ params }: { params: Promise<{ id: string }> }) {
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState("");
+  const [groundedOnly, setGroundedOnly] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     params.then(({ id }) => fetch(`/api/analyses/${id}`).then(async (response) => {
@@ -18,12 +37,37 @@ export default function AnalysisReportPage({ params }: { params: Promise<{ id: s
     }).catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load report")));
   }, [params]);
 
-  if (error) return <main className="min-h-screen bg-zinc-950 p-8 text-rose-300">{error}</main>;
-  if (!report) return <main className="min-h-screen animate-pulse bg-zinc-950 p-8 text-slate-500">Loading impact report…</main>;
+  const visibleFindings = useMemo(() => report?.findings.filter((item) => !groundedOnly || item.finding.verified) ?? [], [report, groundedOnly]);
+  if (error) return <main className="page-shell p-8"><div className="surface mx-auto max-w-xl p-6"><p className="text-[var(--high)]">{error}</p><a href="/analyze" className="mt-5 inline-block text-interactive hover:underline">Return to analysis</a></div></main>;
+  if (!report) return <main className="page-shell p-8 text-muted">Loading impact report…</main>;
 
   const score = report.analysis.riskScore ?? 0;
-  const risk = score >= 70 ? { label: "High blast radius / breaking change potential", classes: "border-rose-500/40 bg-rose-950/30 text-rose-400" } : score >= 30 ? { label: "Moderate impact / regression potential", classes: "border-amber-500/40 bg-amber-950/30 text-amber-400" } : { label: "Minimal blast radius", classes: "border-emerald-500/40 bg-emerald-950/30 text-emerald-400" };
-  const summary = report.analysis.summary || (report.findings.length === 0 ? "No grounded findings were returned. This is inconclusive, not proof that the change is safe. Confirm that the changed files are supported and embeddings are complete, then rerun the analysis." : "No summary was generated.");
+  const risk = riskLabel(score);
+  const verifiedCount = report.findings.filter((item) => item.finding.verified).length;
+  const summary = report.analysis.summary ?? "No summary was stored. Review the evidence and repository coverage before making a merge decision.";
+  async function copyReportUrl() {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
+    }
+  }
 
-  return <main className="min-h-screen bg-zinc-950 px-6 py-10 text-slate-100"><div className="mx-auto max-w-6xl"><a href="/analyze" className="font-mono text-xs uppercase tracking-[0.25em] text-indigo-300">← New analysis</a><div className="mt-8 grid gap-6 lg:grid-cols-[280px_1fr]"><section className={`border p-6 ${risk.classes}`}><p className="font-mono text-xs uppercase tracking-widest text-slate-400">Risk score</p><div className="mt-4 text-7xl font-semibold">{score}</div><p className="mt-3 text-sm">{risk.label}</p></section><section className="border border-slate-800 bg-slate-900/50 p-6"><p className="font-mono text-xs uppercase tracking-widest text-slate-500">Executive summary</p><p className="mt-4 leading-7 text-slate-300">{summary}</p></section></div><div className="mt-10 space-y-5"><h2 className="font-mono text-xs uppercase tracking-widest text-slate-400">Findings / {report.findings.length}</h2>{report.findings.length === 0 && <div className="border border-dashed border-amber-500/50 bg-amber-950/10 p-5 text-sm text-amber-200"><p className="font-medium">Analysis inconclusive</p><p className="mt-2 text-amber-200/70">The model did not produce a grounded explanation. The change may still be risky.</p></div>}{report.findings.slice().sort((a, b) => (b.finding.confidence ?? 0) - (a.finding.confidence ?? 0)).map(({ finding, evidence }) => <article key={finding.id} className={`border p-5 ${finding.verified ? "border-emerald-500/30 bg-slate-900/50" : "border-dashed border-amber-500/50 bg-amber-950/10 opacity-90"}`}><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-medium">{finding.component || "Unscoped component"}</h3><code className="text-xs text-indigo-300">{finding.filePath || "unknown path"}</code></div><div className="flex items-center gap-2"><span className="border border-slate-700 px-2 py-1 font-mono text-xs text-slate-300">{finding.impactType || "IMPACT"}</span><span className={`px-2 py-1 font-mono text-xs ${finding.verified ? "bg-emerald-950/40 text-emerald-300" : "bg-amber-950/40 text-amber-300"}`}>{finding.verified ? "Verified" : "Unverified claim"}</span></div></div><p className="mt-4 text-slate-300">{finding.reason || "No explanation was generated."}</p><div className="mt-4 h-1 bg-slate-800"><div className="h-1 bg-indigo-400" style={{ width: `${Math.round((finding.confidence ?? 0) * 100)}%` }} /></div><p className="mt-2 font-mono text-xs text-slate-500">Confidence {Math.round((finding.confidence ?? 0) * 100)}%</p>{evidence.length > 0 && <details className="mt-5 border-t border-slate-800 pt-4"><summary className="cursor-pointer font-mono text-xs uppercase tracking-widest text-slate-400">Evidence / {evidence.length}</summary><div className="mt-3 space-y-3">{evidence.map((item, index) => { const href = report.repository && item.document.path ? `https://github.com/${report.repository.owner}/${report.repository.name}/blob/${item.document.sha || report.repository.defaultBranch || "main"}/${item.document.path}#L${item.chunk.startLine ?? 1}-L${item.chunk.endLine ?? item.chunk.startLine ?? 1}` : null; return <div key={index} className="border border-slate-800 bg-zinc-950 p-3"><div className="flex justify-between font-mono text-xs text-indigo-300">{href ? <a href={href} target="_blank" rel="noreferrer" className="underline">{item.document.path}</a> : <span>{item.document.path}</span>}<span>score {item.relevanceScore?.toFixed(3) ?? "—"}</span></div><pre className="mt-3 overflow-x-auto whitespace-pre-wrap text-xs leading-6 text-slate-300">{item.snippet}</pre></div>; })}</div></details>}</article>)}</div></div></main>;
+  return <main className="page-shell px-6 py-12"><div className="mx-auto max-w-6xl">
+    <a href="/analyze" className="text-sm text-interactive hover:underline">← New analysis</a>
+    <header className="mt-10 grid gap-8 border-b hairline pb-8 lg:grid-cols-[1fr_220px]"><div>
+      <p className="font-mono text-xs text-muted">Impact review {report.analysis.prNumber ? `· PR #${report.analysis.prNumber}` : "· change description"}</p>
+      <h1 className="editorial-title mt-3 max-w-3xl text-5xl font-semibold">{report.repository ? `${report.repository.owner}/${report.repository.name}` : "Repository review"}</h1>
+      <p className="mt-4 max-w-3xl leading-7 text-muted">{summary}</p>
+      <div className="mt-5 flex flex-wrap gap-3 text-sm"><span>{report.findings.length} finding{report.findings.length === 1 ? "" : "s"}</span><span className="text-muted">{verifiedCount} with verified evidence</span><span className="text-muted">{report.dependencies.length} stored dependency edge{report.dependencies.length === 1 ? "" : "s"}</span></div>
+    </div><div className="lg:text-right"><p className="text-sm text-muted">Risk score</p><p className="editorial-title metric mt-1 text-7xl" style={{ color: risk.color }}>{score}</p><p className="font-medium" style={{ color: risk.color }}>{risk.label}</p><button type="button" onClick={copyReportUrl} className="mt-5 border hairline px-3 py-2 text-sm text-muted hover:border-[var(--interactive)] hover:text-interactive">{copied ? "Copied report URL" : "Copy report URL"}</button></div></header>
+    <section className="mt-8"><ImpactMap edges={report.dependencies} findings={report.findings.map(({ finding }) => ({ id: finding.id, filePath: finding.filePath, verified: finding.verified }))} /></section>
+    <section className="mt-10 flex flex-wrap items-center justify-between gap-4 border-b hairline pb-4"><div><h2 className="text-2xl font-semibold">Review findings</h2><p className="mt-1 text-sm text-muted">A zero score still produces a review. Unsupported claims remain visibly unverified.</p></div><label className="flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={groundedOnly} onChange={(event) => setGroundedOnly(event.target.checked)} /> Grounded only</label></section>
+    <div className="mt-6 space-y-6">{visibleFindings.length === 0 ? <div className="surface-raised p-6 text-muted">{groundedOnly ? "No findings have fully verified evidence." : "No actionable findings were generated. This is an honest clean review, not proof of zero defects."}</div> : visibleFindings.slice().sort((a, b) => (b.finding.confidence ?? 0) - (a.finding.confidence ?? 0)).map(({ finding, evidence }) => <article id={finding.filePath ? `finding-${finding.filePath}` : finding.id} key={finding.id} className="grid gap-6 border-b hairline pb-7 lg:grid-cols-[minmax(0,1fr)_300px]"><div>
+      <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="text-xl font-semibold">{finding.component || "Repository impact"}</h3><code className="mt-1 block font-mono text-xs text-interactive">{finding.filePath || "File not verified"}</code></div><span className="border px-2 py-1 text-xs" style={{ borderColor: finding.verified ? "var(--low)" : "var(--medium)", color: finding.verified ? "var(--low)" : "var(--medium)" }}>{finding.verified ? "Verified evidence" : "Unverified claim"}</span></div>
+      <p className="mt-4 max-w-3xl leading-7">{finding.reason || "No explanation was generated."}</p><details className="mt-5 border-t hairline pt-4"><summary className="cursor-pointer text-sm font-medium text-interactive">Why this matters</summary><p className="mt-3 max-w-3xl text-sm leading-6 text-muted">{finding.verified ? "The model cited stored chunks supplied to the review and every cited ID matched retrieved context." : "No stored source chunk fully supports this claim. Treat it as a lead for further inspection, not as a verified defect."}</p></details><p className="mt-4 text-xs text-muted">Impact type: {finding.impactType || "unspecified"} · Model confidence: {Math.round((finding.confidence ?? 0) * 100)}%</p>
+    </div><aside className="space-y-3">{evidence.length === 0 ? <div className="surface-raised p-4 text-sm text-muted">No stored evidence is attached to this finding.</div> : evidence.map((item, index) => { const href = report.repository && item.document?.path ? `https://github.com/${report.repository.owner}/${report.repository.name}/blob/${item.document.sha || report.repository.defaultBranch || "main"}/${item.document.path}#L${item.chunk?.startLine ?? 1}-L${item.chunk?.endLine ?? item.chunk?.startLine ?? 1}` : null; return <div key={index} className="code-surface border hairline p-4"><div className="flex justify-between gap-3 font-mono text-xs text-muted">{href ? <a href={href} target="_blank" rel="noreferrer" className="text-interactive hover:underline">{item.document?.path}</a> : <span>{item.document?.path || "Source unavailable"}</span>}<span>{item.relevanceScore?.toFixed(3) ?? "—"}</span></div><pre className="mt-3 max-h-48 overflow-auto whitespace-pre-wrap font-mono text-xs leading-6">{item.snippet || "No excerpt stored."}</pre></div>; })}</aside></article>)}</div>
+  </div></main>;
 }

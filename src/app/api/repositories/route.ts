@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 
 import { db } from "@/db";
 import { repositories } from "@/db/schema";
+import { requireUser } from "@/lib/auth";
 import {
   getGitHubRepository,
   parseGitHubUrl,
@@ -10,6 +11,7 @@ import {
 
 export async function POST(request: Request) {
   try {
+    const user = await requireUser();
     const body = await request.json();
     const url = body?.url;
 
@@ -75,6 +77,7 @@ export async function POST(request: Request) {
     const [repository] = await db
       .insert(repositories)
       .values({
+        userId: user.id,
         owner,
         name: repo,
         githubUrl: normalizedUrl,
@@ -86,6 +89,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json(repository, { status: 201 });
   } catch (error) {
+    if (error instanceof Error && error.message === "UNAUTHENTICATED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     console.error("POST /api/repositories failed:", error);
 
     return NextResponse.json(
@@ -97,13 +101,16 @@ export async function POST(request: Request) {
 
 export async function GET() {
   try {
+    const user = await requireUser();
     const repositoryList = await db
       .select()
       .from(repositories)
+      .where(eq(repositories.userId, user.id))
       .limit(100);
 
     return NextResponse.json(repositoryList);
   } catch (error) {
+    if (error instanceof Error && error.message === "UNAUTHENTICATED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     console.error("GET /api/repositories failed:", error);
 
     return NextResponse.json(

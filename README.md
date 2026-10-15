@@ -6,8 +6,9 @@ ImpactGraph is a GitHub-based code impact analysis platform. It helps answer:
 
 The application connects a public GitHub repository, indexes source and
 historical context, builds structure-aware chunks and embeddings, retrieves
-relevant code for a proposed change, asks Gemini for impact findings, and
-verifies every cited evidence ID against the exact chunks supplied to the model.
+relevant code for a proposed change, asks an OpenAI structured-output adapter
+for impact findings, and verifies every cited evidence ID against the exact
+chunks supplied to the model.
 It also includes a held-out evaluation harness for historical merged PRs.
 
 ## Capabilities
@@ -115,7 +116,8 @@ It does not delete or rebuild repository data.
 
 | Route | Purpose |
 | --- | --- |
-| `/` | Connect repositories and start/resume indexing |
+| `/` | Public product explanation and Google sign-in |
+| `/dashboard` | Authenticated repository onboarding and workspace |
 | `/analyze` | Submit a description or select an open/merged PR |
 | `/analyses/[id]` | View the grounded impact report |
 | `/eval` | Start and list evaluation runs |
@@ -151,11 +153,23 @@ Create `.env.local`:
 DATABASE_URL=your-postgres-connection-string
 GITHUB_TOKEN=your-github-token
 GEMINI_API_KEY=your-gemini-api-key
-GEMINI_ANALYSIS_MODEL=gemini-3.6-flash
+OPENAI_API_KEY=your-openai-api-key
+GOOGLE_CLIENT_ID=your-google-client-id
+GOOGLE_CLIENT_SECRET=your-google-client-secret
+APP_URL=http://localhost:3000
 ```
 
-`GEMINI_ANALYSIS_MODEL` and `GEMINI_EMBED_BATCH_SIZE` are optional. Never commit
-environment files.
+`GEMINI_EMBED_BATCH_SIZE` is optional. Never commit environment files.
+
+The current analysis adapter uses OpenAI for structured impact reports, so
+`OPENAI_API_KEY` is required for analysis requests and is server-only.
+
+Google OAuth is handled server-side. Configure the Google Cloud OAuth client
+with JavaScript origin `http://localhost:3000` and redirect URI
+`http://localhost:3000/api/auth/google/callback` for local development. Keep
+`GOOGLE_CLIENT_SECRET` out of client code and do not prefix it with
+`NEXT_PUBLIC_`. No production domain is assumed; set `APP_URL` to the actual
+deployed origin and register its matching callback before deployment.
 
 Run locally:
 

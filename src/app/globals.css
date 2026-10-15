@@ -2,6 +2,65 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
+:root {
+  --background: #f5f6f8;
+  --surface: #ffffff;
+  --surface-raised: #eef1f5;
+  --foreground: #1a2030;
+  --muted: #5e6675;
+  --hairline: #e2e5ea;
+  --interactive: #3346d3;
+  --interactive-soft: #e8ebff;
+  --low: #3f8f82;
+  --medium: #9a6a15;
+  --high: #b23a2e;
+  --code: #eef1f5;
+}
+
+html.dark {
+  --background: #151922;
+  --surface: #1c222d;
+  --surface-raised: #232a36;
+  --foreground: #e9edf4;
+  --muted: #a5afbe;
+  --hairline: #343d4b;
+  --interactive: #8794ff;
+  --interactive-soft: #2d356a;
+  --low: #7bc0b1;
+  --medium: #e6b75b;
+  --high: #f08a7d;
+  --code: #11151d;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-border: var(--hairline);
+  --font-sans: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-heading: "Newsreader", Georgia, serif;
+}
+
+* { box-sizing: border-box; }
+html { min-width: 320px; }
+body { margin: 0; background: var(--background); color: var(--foreground); font-family: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif; }
+button, input, textarea, select { font: inherit; }
+button, a, input, textarea, select, summary { outline-color: var(--interactive); outline-offset: 3px; }
+::selection { background: var(--interactive); color: white; }
+.page-shell { min-height: 100vh; background: var(--background); color: var(--foreground); }
+.surface { background: var(--surface); border: 1px solid var(--hairline); }
+.surface-raised { background: var(--surface-raised); border: 1px solid var(--hairline); }
+.hairline { border-color: var(--hairline); }
+.text-muted { color: var(--muted); }
+.text-interactive { color: var(--interactive); }
+.theme-toggle { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--hairline); background: var(--surface); color: var(--muted); padding: 8px 10px; font-size: 12px; cursor: pointer; }
+.theme-toggle:hover { color: var(--foreground); border-color: var(--interactive); }
+.shell-controls { position: fixed; top: 20px; right: 24px; z-index: 50; display: flex; align-items: center; gap: 8px; }
+.editorial-title { font-family: "Newsreader", Georgia, serif; letter-spacing: -0.035em; }
+.metric { font-variant-numeric: tabular-nums; }
+.code-surface { background: var(--code); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {

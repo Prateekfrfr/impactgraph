@@ -1,10 +1,11 @@
 "use client";
+/* eslint-disable react-hooks/set-state-in-effect, @next/next/no-html-link-for-pages */
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 type Repository = { id: string; owner: string; name: string };
-type PullRequest = { number: string | null; title: string | null; content: string | null; metadata?: { state?: string } };
+type PullRequest = { number: string | null; title: string | null; content: string | null; metadata?: { state?: string; author?: string | null; changedFiles?: number | null; htmlUrl?: string } };
 
 export default function AnalyzePage() {
   const router = useRouter();
@@ -12,14 +13,18 @@ export default function AnalyzePage() {
   const [pullRequests, setPullRequests] = useState<PullRequest[]>([]);
   const [repositoryId, setRepositoryId] = useState("");
   const [inputType, setInputType] = useState<"description" | "pr">("description");
+  const [prState, setPrState] = useState<"open" | "merged">("open");
   const [prNumber, setPrNumber] = useState("");
   const [description, setDescription] = useState("");
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
-  const [step, setStep] = useState("");
+  const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState("");
 
   useEffect(() => { const preset = new URLSearchParams(window.location.search).get("repositoryId"); if (preset) setRepositoryId(preset); fetch("/api/repositories").then((res) => res.json()).then(setRepositories).catch(() => setError("Could not load repositories.")); }, []);
+  const visiblePullRequests = useMemo(() => pullRequests.filter((pr) => (pr.metadata?.state ?? "merged") === prState), [pullRequests, prState]);
+  const selectedPullRequest = pullRequests.find((pr) => pr.number === prNumber);
+
   useEffect(() => {
     if (!repositoryId) return;
     fetch(`/api/repositories/${repositoryId}/prs?q=${encodeURIComponent(search)}`).then((res) => res.json()).then(setPullRequests).catch(() => setError("Could not load pull requests."));
@@ -27,27 +32,26 @@ export default function AnalyzePage() {
 
   async function submit(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError("");
-    const steps = ["Retrieving semantic chunks", "Querying AST dependency graph", "Generating impact analysis", "Running grounding verification"];
-    let index = 0; setStep(steps[index]);
-    const timer = window.setInterval(() => { index = Math.min(index + 1, steps.length - 1); setStep(steps[index]); }, 1500);
+    setElapsed(0);
+    const timer = window.setInterval(() => setElapsed((value) => value + 1), 1000);
     try {
       const response = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repositoryId, inputType, prNumber: inputType === "pr" ? Number(prNumber) : undefined, description: inputType === "description" ? description : undefined }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Analysis failed");
       router.push(`/analyses/${data.analysisId}`);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Analysis failed"); } finally { window.clearInterval(timer); setBusy(false); setStep(""); }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Analysis failed"); } finally { window.clearInterval(timer); setBusy(false); }
   }
 
-  return <main className="min-h-screen bg-zinc-950 px-6 py-12 text-slate-100"><div className="mx-auto max-w-4xl">
+  return <main className="page-shell px-6 py-12"><div className="mx-auto max-w-4xl">
     <a href="/" className="font-mono text-xs uppercase tracking-[0.25em] text-indigo-300">ImpactGraph / Analyze</a>
-    <div className="mt-8 border-b border-slate-800 pb-8"><p className="font-mono text-xs uppercase tracking-[0.22em] text-slate-500">Phase 9 / impact report</p><h1 className="mt-3 text-4xl font-semibold tracking-tight">Predict the blast radius before merge.</h1><p className="mt-3 max-w-2xl text-slate-400">Grounded retrieval, dependency context, and evidence-backed findings in one pass.</p></div>
+    <div className="mt-8 border-b hairline pb-8"><p className="font-mono text-xs text-muted">Analyze a change</p><h1 className="editorial-title mt-3 text-5xl font-semibold tracking-tight">Predict the blast radius before merge.</h1><p className="mt-3 max-w-2xl text-muted">ImpactGraph retrieves repository context, asks for a structured review, then marks which claims can be traced back to stored source chunks.</p></div>
     <form onSubmit={submit} className="mt-8 space-y-6">
       <label className="block"><span className="font-mono text-xs uppercase tracking-widest text-slate-400">Repository</span><select required value={repositoryId} onChange={(e) => setRepositoryId(e.target.value)} className="mt-2 w-full border border-slate-700 bg-slate-900 px-4 py-3 text-slate-100 outline-none focus:border-indigo-400"><option value="">Select an indexed repository</option>{repositories.map((repo) => <option key={repo.id} value={repo.id}>{repo.owner}/{repo.name}</option>)}</select></label>
-      <div className="flex gap-2 border-b border-slate-800"><button type="button" onClick={() => setInputType("description")} className={`border-b-2 px-3 py-2 font-mono text-xs uppercase tracking-widest ${inputType === "description" ? "border-indigo-400 text-indigo-300" : "border-transparent text-slate-500"}`}>Change description</button><button type="button" onClick={() => setInputType("pr")} className={`border-b-2 px-3 py-2 font-mono text-xs uppercase tracking-widest ${inputType === "pr" ? "border-indigo-400 text-indigo-300" : "border-transparent text-slate-500"}`}>Historical PR</button></div>
-      {inputType === "description" ? <textarea required value={description} onChange={(e) => setDescription(e.target.value)} rows={8} placeholder="Describe the proposed change or paste a diff summary…" className="w-full border border-slate-700 bg-slate-900 p-4 font-mono text-sm text-slate-100 outline-none focus:border-indigo-400" /> : <div className="space-y-3"><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Filter open and merged PRs…" className="w-full border border-slate-700 bg-slate-900 px-4 py-3 text-slate-100 outline-none" /><select required value={prNumber} onChange={(e) => setPrNumber(e.target.value)} className="w-full border border-slate-700 bg-slate-900 px-4 py-3 text-slate-100 outline-none"><option value="">Select an open or merged PR</option>{pullRequests.map((pr) => <option key={`${pr.metadata?.state}-${pr.number}`} value={pr.number ?? ""}>[{pr.metadata?.state ?? "merged"}] #{pr.number} — {pr.title}</option>)}</select></div>}
-      {step && <div className="border border-indigo-500/30 bg-indigo-950/30 px-4 py-3 font-mono text-sm text-indigo-300">{step}…</div>}
+      <div className="flex flex-wrap gap-2 border-b hairline"><button type="button" onClick={() => setInputType("description")} className={`border-b-2 px-3 py-2 text-sm ${inputType === "description" ? "border-[var(--interactive)] text-interactive" : "border-transparent text-muted"}`}>Describe a change</button><button type="button" onClick={() => { setInputType("pr"); setPrState("open"); }} className={`border-b-2 px-3 py-2 text-sm ${inputType === "pr" && prState === "open" ? "border-[var(--interactive)] text-interactive" : "border-transparent text-muted"}`}>Open PRs</button><button type="button" onClick={() => { setInputType("pr"); setPrState("merged"); }} className={`border-b-2 px-3 py-2 text-sm ${inputType === "pr" && prState === "merged" ? "border-[var(--interactive)] text-interactive" : "border-transparent text-muted"}`}>Merged PRs</button></div>
+      {inputType === "description" ? <textarea required value={description} onChange={(e) => setDescription(e.target.value)} rows={8} placeholder="Describe the proposed change or paste a diff summary…" className="surface w-full p-4 font-mono text-sm outline-none focus:border-[var(--interactive)]" /> : <div className="space-y-3"><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`Filter ${prState} pull requests…`} className="surface w-full px-4 py-3 outline-none focus:border-[var(--interactive)]" /><select required value={prNumber} onChange={(e) => setPrNumber(e.target.value)} className="surface w-full px-4 py-3 outline-none focus:border-[var(--interactive)]"><option value="">Select a {prState} PR</option>{visiblePullRequests.map((pr) => <option key={`${pr.metadata?.state}-${pr.number}`} value={pr.number ?? ""}>#{pr.number} — {pr.title}</option>)}</select>{selectedPullRequest && <div className="surface-raised p-4 text-sm"><div className="flex flex-wrap justify-between gap-3"><strong>{selectedPullRequest.title}</strong><span className="font-mono text-xs text-muted">{selectedPullRequest.metadata?.author ? `@${selectedPullRequest.metadata.author}` : "Author unavailable"} · {selectedPullRequest.metadata?.changedFiles ?? "?"} changed files</span></div><p className="mt-3 whitespace-pre-wrap text-muted">{selectedPullRequest.content || "No PR description was stored."}</p></div>}</div>}
+      {busy && <div className="surface-raised px-4 py-3 text-sm text-muted" role="status">Building the report · {elapsed}s elapsed. Retrieval, model generation, and grounding run on the server.</div>}
       {error && <div className="border border-rose-500/40 bg-rose-950/30 px-4 py-3 text-sm text-rose-300">{error}</div>}
-      <button disabled={busy} className="bg-indigo-500 px-5 py-3 font-medium text-white transition hover:bg-indigo-400 disabled:cursor-wait disabled:opacity-50">{busy ? "Building report…" : "Run impact analysis"}</button>
+      <button disabled={busy} className="bg-[var(--interactive)] px-5 py-3 font-medium text-white transition hover:opacity-90 disabled:cursor-wait disabled:opacity-50">{busy ? "Building report…" : "Analyze change"}</button>
     </form>
   </div></main>;
 }

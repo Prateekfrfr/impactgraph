@@ -8,7 +8,31 @@ import {
   jsonb,
   real,
   vector,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
+
+export const users = pgTable("users", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  googleSubject: text("google_subject").notNull(),
+  email: text("email").notNull(),
+  name: text("name").notNull(),
+  avatarUrl: text("avatar_url"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("users_google_subject_unique").on(table.googleSubject),
+  uniqueIndex("users_email_unique").on(table.email),
+]);
+
+export const sessions = pgTable("sessions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("sessions_token_hash_unique").on(table.tokenHash),
+]);
 
 
 
@@ -17,6 +41,8 @@ import {
 
 export const repositories = pgTable("repositories", {
   id: uuid("id").defaultRandom().primaryKey(),
+
+  userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
 
   owner: text("owner").notNull(),
 

@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { retrieveRelevantChunks } from "@/lib/retrieval";
+import { requireUser } from "@/lib/auth";
 
 export async function POST(request: Request) {
   try {
+    await requireUser();
     const body = await request.json();
 
     const repositoryId = body.repositoryId;

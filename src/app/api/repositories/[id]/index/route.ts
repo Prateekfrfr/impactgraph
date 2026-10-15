@@ -22,6 +22,7 @@ import {
   isAllowedFile,
 } from "@/lib/ingestion";
 import { syncHistoricalDocuments } from "@/lib/historical-ingestion";
+import { requireUser } from "@/lib/auth";
 
 const FILE_BATCH_SIZE = 75;
 const FILE_WORKER_COUNT = 6;
@@ -31,12 +32,13 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const user = await requireUser();
     const { id } = await params;
 
     const [repository] = await db
       .select()
       .from(repositories)
-      .where(eq(repositories.id, id))
+      .where(and(eq(repositories.id, id), eq(repositories.userId, user.id)))
       .limit(1);
 
     if (!repository) {

@@ -51,6 +51,7 @@ export async function syncHistoricalDocuments(
 
   let pullRequestsInserted = 0;
   for (const pullRequest of pullRequests) {
+    const details = pullRequest as typeof pullRequest & { changed_files?: number; additions?: number; deletions?: number };
     const externalId = String(pullRequest.number);
     if (existingPullRequestIds.has(externalId)) {
       continue;
@@ -66,9 +67,9 @@ export async function syncHistoricalDocuments(
       sha: null,
       metadata: {
         htmlUrl: pullRequest.html_url,
-        changedFiles: pullRequest.changed_files,
-        additions: pullRequest.additions,
-        deletions: pullRequest.deletions,
+        changedFiles: details.changed_files,
+        additions: details.additions,
+        deletions: details.deletions,
       },
     });
     existingPullRequestIds.add(externalId);
