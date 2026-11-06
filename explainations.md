@@ -313,3 +313,59 @@ an invented dependency or fabricated source link. Before making a claim in an
 interview, inspect the exact route and migration in this repository and state
 which parts were verified locally versus dependent on GitHub, Google, Gemini,
 OpenAI, or Supabase credentials.
+
+## Latest implementation notes
+
+The authenticated workspace now uses a compact shared sidebar in
+`src/components/app-shell.tsx`. The real routes are Connect (`/` for an
+authenticated user, `/dashboard` as the explicit workspace), Analyze,
+Reports (`/analyses`), Evaluation, and Evaluation Detail. The public version of
+`/` remains an explanation and sign-in entry point, so an anonymous visitor
+cannot connect a repository or inspect a report.
+
+The theme tokens are defined once in `src/app/globals.css`. The inline
+pre-hydration script in `src/app/layout.tsx` chooses the saved
+`impactgraph-theme` value before React paints; if no value exists it follows the
+operating-system preference. The toggle is keyboard accessible and the global
+reduced-motion rule removes nonessential animation.
+
+### Revision-aware source data
+
+`documents.current_revision` is an additive field from
+`drizzle/0004_revision_and_recall.sql`. When a tracked source path receives a
+new GitHub SHA, the old document remains available for historical evidence but
+is marked non-current. Retrieval only searches current source revisions. At a
+complete, non-truncated indexing pass, deleted source paths and stale import
+edges are marked out of the active set. This preserves old report provenance
+without allowing stale code to rank as current evidence.
+
+### Review details and score-zero behavior
+
+The model response now contains an assessment, evidence-supported strengths,
+recommendations, limitations, risk score, and findings. These details are
+stored in `analyses.review_details` by migration
+`drizzle/0005_review_details.sql`. A low or zero risk score is only an output;
+it never controls whether generation happens. A provider failure or malformed
+response returns an error and is not saved as a clean review. A successful
+zero-finding review still has an assessment and limitations so it is visibly
+different from a failed analysis.
+
+### Evaluation metric correction
+
+Evaluation cases now store fractional `recall_at_5` and `recall_at_10` values.
+For example, if a PR changed four files and two occur in the first five
+retrieved paths, that case contributes `0.50` to Recall@5. A boolean hit is kept
+for compatibility, but it is not used as the recall metric. MRR remains the
+reciprocal rank of the first expected path, and grounding rate is the count of
+fully verified findings divided by all generated findings. The trend chart is
+rendered only from real completed runs and shows no sample data.
+
+### Security additions in this pass
+
+The indexing error recovery update is now scoped to the authenticated owner,
+repository connection checks only the current user's existing connection,
+evaluation continuation verifies both run ownership and repository identity,
+and retrieval inspection verifies repository ownership before querying. The
+application sends common browser security headers from `next.config.ts`.
+The provider keys remain server-only. npm advisory scanning still depends on
+network access to the npm registry and must be run in a networked environment.

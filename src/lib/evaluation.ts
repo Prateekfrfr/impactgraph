@@ -6,6 +6,7 @@ import { analyzeChange } from "@/lib/analysis";
 import { verifyFinding } from "@/lib/grounding";
 import { getPullRequestFiles } from "@/lib/github";
 import { retrieveRelevantChunks } from "@/lib/retrieval";
+import { calculateRecallAtK, calculateReciprocalRank } from "@/lib/evaluation-metrics";
 
 const CASE_BATCH_SIZE = 5;
 const MAX_CASES = 50;
@@ -47,22 +48,24 @@ export async function processEvaluationBatch(runId: string) {
   if (!repository) throw new Error("Repository not found");
 
   const batch = prs.slice(run.cursor, run.cursor + CASE_BATCH_SIZE);
+  const existingCases = await db.select({ prNumber: evalCases.prNumber }).from(evalCases).where(eq(evalCases.evalRunId, run.id));
+  const existingPrNumbers = new Set(existingCases.map((item) => item.prNumber));
 
   for (const pr of batch) {
     const prNumber = Number(pr.externalId);
     if (!Number.isInteger(prNumber)) continue;
+    if (existingPrNumbers.has(prNumber)) continue;
 
     const change = [pr.title, pr.content].filter(Boolean).join("\n\n");
     const retrieved = await retrieveRelevantChunks({ repositoryId: run.repositoryId, query: change });
     const predicted = rankedFiles(retrieved);
     const actualResponse = await getPullRequestFiles(repository.owner, repository.name, prNumber);
     const actual = [...new Set(actualResponse.map((file) => normalizePath(file.filename)))];
-    const top5 = predicted.slice(0, 5);
-    const top10 = predicted.slice(0, 10);
-    const hitAt5 = actual.some((path) => top5.includes(path));
-    const hitAt10 = actual.some((path) => top10.includes(path));
-    const rank = predicted.findIndex((path) => actual.includes(path));
-    const reciprocalRank = rank === -1 ? 0 : 1 / (rank + 1);
+    const recallAt5 = calculateRecallAtK(actual, predicted, 5);
+    const recallAt10 = calculateRecallAtK(actual, predicted, 10);
+    const hitAt5 = recallAt5 > 0;
+    const hitAt10 = recallAt10 > 0;
+    const reciprocalRank = calculateReciprocalRank(actual, predicted);
     const llmEvidence = retrieved.map((chunk) => ({ id: chunk.chunkId, content: chunk.content, path: chunk.path, chunkType: chunk.chunkType }));
     const result = await analyzeChange(change, llmEvidence);
     const retrievedIds = new Set(retrieved.map((chunk) => chunk.chunkId));
@@ -77,17 +80,20 @@ export async function processEvaluationBatch(runId: string) {
       hit: hitAt10,
       hitAt5,
       hitAt10,
+      recallAt5,
+      recallAt10,
       reciprocalRank,
       groundingVerifiedCount: grounding.filter((item) => item.verified).length,
       groundingTotalCount: grounding.length,
     });
+    existingPrNumbers.add(prNumber);
   }
 
   const nextCursor = Math.min(run.cursor + batch.length, run.totalCases);
   const [metrics] = await db
     .select({
-      recallAt5: sql<number>`coalesce(avg(case when ${evalCases.hitAt5} then 1 else 0 end), 0)`,
-      recallAt10: sql<number>`coalesce(avg(case when ${evalCases.hitAt10} then 1 else 0 end), 0)`,
+      recallAt5: sql<number>`coalesce(avg(${evalCases.recallAt5}), 0)`,
+      recallAt10: sql<number>`coalesce(avg(${evalCases.recallAt10}), 0)`,
       mrr: sql<number>`coalesce(avg(${evalCases.reciprocalRank}), 0)`,
       groundingRate: sql<number>`coalesce(sum(${evalCases.groundingVerifiedCount})::real / nullif(sum(${evalCases.groundingTotalCount}), 0), 0)`,
     })

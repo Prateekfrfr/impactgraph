@@ -6,6 +6,8 @@ import { generateEmbeddings } from "@/lib/embeddings";
 const SEMANTIC_CANDIDATE_LIMIT = 50;
 const LEXICAL_CANDIDATE_LIMIT = 50;
 const FINAL_RESULT_LIMIT = 20;
+const MAX_CONTEXT_CHARACTERS = 32000;
+const MAX_CHUNKS_PER_PATH = 4;
 
 const SEMANTIC_WEIGHT = 0.45;
 const LEXICAL_WEIGHT = 0.30;
@@ -144,6 +146,7 @@ async function getSemanticCandidates(
       ON d.id = c.document_id
     WHERE
       d.repository_id = ${repositoryId}
+      AND d.current_revision = true
       AND c.embedding IS NOT NULL
     ORDER BY c.embedding <=> ${vector}::vector
     LIMIT ${SEMANTIC_CANDIDATE_LIMIT}
@@ -187,6 +190,7 @@ async function getLexicalCandidates(
       ON d.id = c.document_id
     WHERE
       d.repository_id = ${repositoryId}
+      AND d.current_revision = true
       AND c.embedding IS NOT NULL
       AND to_tsvector(
         'english',
@@ -228,6 +232,7 @@ async function getChangedFileCandidates(
     INNER JOIN documents d ON d.id = c.document_id
     WHERE d.repository_id = ${repositoryId}
       AND d.path IN (${sql.join(paths.map((path) => sql`${path}`), sql`, `)})
+      AND d.current_revision = true
       AND c.embedding IS NOT NULL
     ORDER BY d.path, c.start_line NULLS FIRST
     LIMIT 50
@@ -283,6 +288,7 @@ async function getRecencyDates(
     FROM documents
     WHERE
       repository_id = ${repositoryId}
+      AND current_revision = true
             AND id IN (${sql.join(
                 documentIds.map((documentId) => sql`${documentId}`),
                 sql`, `
@@ -568,12 +574,21 @@ export async function retrieveRelevantChunks({
         candidate.recencyScore;
   }
 
-  return Array.from(candidates.values())
-    .sort(
-      (a, b) =>
-        b.score - a.score
-    )
-    .slice(0, FINAL_RESULT_LIMIT)
+  const selected: Candidate[] = [];
+  const pathCounts = new Map<string, number>();
+  let contextCharacters = 0;
+  for (const candidate of Array.from(candidates.values()).sort((a, b) => b.score - a.score)) {
+    const path = candidate.path ?? candidate.chunkId;
+    const count = pathCounts.get(path) ?? 0;
+    if (count >= MAX_CHUNKS_PER_PATH) continue;
+    if (selected.length > 0 && contextCharacters + candidate.content.length > MAX_CONTEXT_CHARACTERS) continue;
+    selected.push(candidate);
+    pathCounts.set(path, count + 1);
+    contextCharacters += candidate.content.length;
+    if (selected.length >= FINAL_RESULT_LIMIT) break;
+  }
+
+  return selected
     .map((candidate) =>
       Object.fromEntries(
         Object.entries(candidate).filter(

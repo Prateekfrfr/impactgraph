@@ -7,7 +7,10 @@ if (!connectionString) {
   throw new Error("DATABASE_URL is not set");
 }
 
-const client = postgres(connectionString);
+const client = postgres(connectionString, {
+  ssl: "require",
+  connect_timeout: 10,
+});
 
 export const db = drizzle(client);
 

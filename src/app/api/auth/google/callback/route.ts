@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 import { clearOAuthStateCookie, createSession, exchangeGoogleCode, getAuthOrigin, getOAuthStateCookie, isValidOAuthState, upsertGoogleUser } from "@/lib/auth";
 
+function getFailureReason(error: unknown) {
+  const message = error instanceof Error ? error.message : "";
+  return /database|postgres|drizzle|failed query|enotfound|econnrefused|etimedout|connect timeout/i.test(message)
+    ? "database"
+    : "failed";
+}
+
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
@@ -15,7 +22,8 @@ export async function GET(request: Request) {
     await createSession(user.id);
     return NextResponse.redirect(`${getAuthOrigin()}/`);
   } catch (error) {
-    console.error("Google OAuth callback failed:", error instanceof Error ? error.message : "unknown error");
-    return NextResponse.redirect(`${getAuthOrigin()}/?auth=failed`);
+    const reason = getFailureReason(error);
+    console.error("Google OAuth callback failed:", reason, error instanceof Error ? error.name : "unknown error");
+    return NextResponse.redirect(`${getAuthOrigin()}/?auth=${reason}`);
   }
 }

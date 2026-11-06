@@ -5,7 +5,8 @@ import { chunks, documents, repositories } from "@/db/schema";
 import { generateEmbeddings, GeminiQuotaExhaustedError } from "@/lib/embeddings";
 import { requireUser } from "@/lib/auth";
 
-const DEFAULT_BATCH_SIZE = 50;
+// Gemini's embedContent endpoint accepts up to 100 texts in one request.
+const DEFAULT_BATCH_SIZE = 100;
 const MAX_BATCH_SIZE = 100;
 const STALE_JOB_MS = 10 * 60 * 1000;
 

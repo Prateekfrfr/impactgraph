@@ -19,6 +19,10 @@ export type LLMFinding = {
 
 export type LLMAnalysis = {
   risk_score: number;
+  assessment: string;
+  strengths: string[];
+  recommendations: string[];
+  limitations: string[];
   findings: LLMFinding[];
 };
 
@@ -30,6 +34,7 @@ function parseAnalysis(value: unknown): LLMAnalysis {
   if (!isRecord(value) || !Array.isArray(value.findings)) throw new Error("LLM returned an invalid analysis shape");
   const rawScore = Number(value.risk_score);
   if (!Number.isFinite(rawScore) || rawScore < 0 || rawScore > 100) throw new Error("LLM returned an invalid risk score");
+  const list = (input: unknown) => Array.isArray(input) ? input.filter((item): item is string => typeof item === "string" && item.trim().length > 0).slice(0, 8) : [];
   const findings = value.findings.map((item) => {
     if (!isRecord(item) || typeof item.reason !== "string" || !Array.isArray(item.evidence_ids)) throw new Error("LLM returned an invalid finding");
     return {
@@ -41,7 +46,14 @@ function parseAnalysis(value: unknown): LLMAnalysis {
       evidence_ids: item.evidence_ids.filter((id): id is string => typeof id === "string"),
     };
   });
-  return { risk_score: Math.round(rawScore), findings };
+  return {
+    risk_score: Math.round(rawScore),
+    assessment: typeof value.assessment === "string" && value.assessment.trim() ? value.assessment.trim() : "The change was reviewed against the retrieved repository context.",
+    strengths: list(value.strengths),
+    recommendations: list(value.recommendations),
+    limitations: list(value.limitations),
+    findings,
+  };
 }
 
 export async function analyzeChange(

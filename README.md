@@ -108,7 +108,11 @@ The main modules are:
 - `eval_cases`: per-PR predictions, ground truth, hit metrics, and grounding counts.
 
 The additive evaluation migration is `drizzle/0002_evaluation_metrics.sql`.
-It does not delete or rebuild repository data.
+The additive authentication migration is `drizzle/0003_google_auth_ownership.sql`.
+Revision-aware retrieval and per-case recall fields are in
+`drizzle/0004_revision_and_recall.sql`; structured review details are in
+`drizzle/0005_review_details.sql`. These migrations do not delete or rebuild
+repository data.
 
 ## Routes
 
@@ -119,6 +123,7 @@ It does not delete or rebuild repository data.
 | `/` | Public product explanation and Google sign-in |
 | `/dashboard` | Authenticated repository onboarding and workspace |
 | `/analyze` | Submit a description or select an open/merged PR |
+| `/analyses` | List saved reports for the signed-in user |
 | `/analyses/[id]` | View the grounded impact report |
 | `/eval` | Start and list evaluation runs |
 | `/eval/[runId]` | Inspect evaluation metrics and cases |
@@ -133,6 +138,7 @@ It does not delete or rebuild repository data.
 | `GET /api/repositories/[id]/prs` | Live open PRs plus stored merged PRs |
 | `POST /api/analyze` | Retrieve, generate, ground, and persist an analysis |
 | `GET /api/analyses/[id]` | Unified analysis report query |
+| `GET /api/analyses` | List the signed-in user's saved reports |
 | `POST /api/eval/run` | Create/process a five-case evaluation batch |
 | `GET /api/eval/run` | List evaluation runs |
 | `GET /api/eval/[id]` | Read a run and its cases |
@@ -160,6 +166,15 @@ APP_URL=http://localhost:3000
 ```
 
 `GEMINI_EMBED_BATCH_SIZE` is optional. Never commit environment files.
+Embedding backfill defaults to 100 chunks per Gemini request (the endpoint's
+maximum) to reduce request count. Set `GEMINI_EMBED_BATCH_SIZE` to a value from
+1 to 100 to tune the request size for your account. A backfill run keeps
+processing pending chunks until it finishes or Gemini reports a quota/rate
+limit; completed embeddings are saved, and a later run resumes only the
+remaining chunks. For example, 1,000 pending chunks use 10 requests at the
+default size instead of 20 at the former default of 50. Larger requests reduce
+request overhead; Gemini's account quotas and total input-token usage still
+apply to the full repository.
 
 The current analysis adapter uses OpenAI for structured impact reports, so
 `OPENAI_API_KEY` is required for analysis requests and is server-only.
@@ -185,6 +200,9 @@ Validate changes:
 
 ```powershell
 npx tsc --noEmit
+npm run lint
+npm run test:grounding
+npx drizzle-kit check
 npm run build
 ```
 

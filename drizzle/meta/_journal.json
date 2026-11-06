@@ -29,6 +29,20 @@
       "when": 1788881898251,
       "tag": "0003_google_auth_ownership",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1788881898252,
+      "tag": "0004_revision_and_recall",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1788881898253,
+      "tag": "0005_review_details",
+      "breakpoints": true
     }
   ]
 }

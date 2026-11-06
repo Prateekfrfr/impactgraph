@@ -50,14 +50,15 @@ function resolveRelativeImport(
   importPath: string,
   knownPaths: Set<string>
 ) {
-  if (!importPath.startsWith(".")) {
+  const aliasedPath = importPath.startsWith("@/") ? `src/${importPath.slice(2)}` : null;
+  if (!importPath.startsWith(".") && !aliasedPath) {
     return null;
   }
 
-  const sourceParts = normalizePath(sourcePath).split("/");
-  sourceParts.pop();
+  const sourceParts = aliasedPath ? [] : normalizePath(sourcePath).split("/");
+  if (!aliasedPath) sourceParts.pop();
 
-  const importParts = importPath.split("/");
+  const importParts = (aliasedPath ?? importPath).split("/");
 
   for (const part of importParts) {
     if (!part || part === ".") {
@@ -236,7 +237,7 @@ export function analyzeSourceFile(
   }
 
   return {
-    imports,
+    imports: [...new Map(imports.map((item) => [`${item.sourcePath}:${item.importedPath}`, item])).values()],
     symbols,
   };
 }

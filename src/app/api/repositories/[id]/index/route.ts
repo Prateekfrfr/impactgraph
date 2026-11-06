@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, notInArray, or } from "drizzle-orm";
 
 import { db } from "@/db";
 import {
@@ -31,8 +31,10 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  let ownerUserId: string | null = null;
   try {
     const user = await requireUser();
+    ownerUserId = user.id;
     const { id } = await params;
 
     const [repository] = await db
@@ -80,13 +82,12 @@ export async function POST(
       branch
     );
 
-    const files = tree
+    const allFiles = tree
       .filter((item) => item.type === "blob")
       .filter((item) => item.path)
       .filter((item) =>
-        isAllowedFile(item.path!)
-      )
-      .slice(0, 3000);
+        isAllowedFile(item.path!));
+    const files = allFiles.slice(0, 3000);
 
     const knownPaths = new Set(
       files
@@ -142,12 +143,26 @@ export async function POST(
           .where(and(
             eq(documents.repositoryId, id),
             eq(documents.externalId, file.path),
-            eq(documents.sha, file.sha)
+            eq(documents.sha, file.sha),
+            eq(documents.currentRevision, true)
           ))
           .limit(1);
         if (existingDocument) {
           continue;
         }
+
+        await db
+          .update(documents)
+          .set({ currentRevision: false })
+          .where(and(
+            eq(documents.repositoryId, id),
+            eq(documents.externalId, file.path),
+            eq(documents.currentRevision, true),
+          ));
+
+        await db
+          .delete(fileDependencies)
+          .where(and(eq(fileDependencies.repositoryId, id), eq(fileDependencies.sourcePath, file.path)));
 
         const staticAnalysis =
           analyzeSourceFile(
@@ -188,6 +203,7 @@ export async function POST(
                 file.path.split(".").pop() ??
                 null,
             },
+            currentRevision: true,
           })
           .returning();
 
@@ -250,6 +266,18 @@ export async function POST(
       nextCursor >= files.length;
 
     if (done) {
+      if (allFiles.length === files.length) {
+        await db.update(documents).set({ currentRevision: false }).where(and(
+          eq(documents.repositoryId, id),
+          inArray(documents.type, ["source", "test", "documentation"]),
+          notInArray(documents.externalId, [...knownPaths, ""]),
+          eq(documents.currentRevision, true),
+        ));
+        await db.delete(fileDependencies).where(and(
+          eq(fileDependencies.repositoryId, id),
+          or(notInArray(fileDependencies.sourcePath, [...knownPaths]), notInArray(fileDependencies.importedPath, [...knownPaths])),
+        ));
+      }
       await syncHistoricalDocuments(id, owner, repo);
     }
 
@@ -269,7 +297,7 @@ export async function POST(
             ? new Date()
             : null,
       })
-      .where(eq(repositories.id, id));
+      .where(and(eq(repositories.id, id), eq(repositories.userId, user.id)));
 
     return NextResponse.json({
       done,
@@ -292,12 +320,12 @@ export async function POST(
 
     const { id } = await params;
 
-    await db
-      .update(repositories)
-      .set({
-        indexingStatus: "pending",
-      })
-      .where(eq(repositories.id, id));
+    if (ownerUserId) {
+      await db
+        .update(repositories)
+        .set({ indexingStatus: "pending" })
+        .where(and(eq(repositories.id, id), eq(repositories.userId, ownerUserId)));
+    }
 
     return NextResponse.json(
       {

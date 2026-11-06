@@ -104,6 +104,10 @@ export const documents = pgTable("documents", {
   updatedAt: timestamp("updated_at")
     .notNull()
     .defaultNow(),
+
+  currentRevision: boolean("current_revision")
+    .notNull()
+    .default(true),
 });
 
 
@@ -178,6 +182,8 @@ export const analyses = pgTable("analyses", {
   riskScore: integer("risk_score"),
 
   summary: text("summary"),
+
+  reviewDetails: jsonb("review_details"),
 
   createdAt: timestamp("created_at")
     .notNull()
@@ -303,6 +309,10 @@ export const evalCases = pgTable("eval_cases", {
   hitAt5: boolean("hit_at_5"),
 
   hitAt10: boolean("hit_at_10"),
+
+  recallAt5: real("recall_at_5"),
+
+  recallAt10: real("recall_at_10"),
 
   reciprocalRank: real("reciprocal_rank"),
 

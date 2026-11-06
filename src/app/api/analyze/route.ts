@@ -134,10 +134,13 @@ export async function POST(request: Request) {
         inputText: changeText,
         prNumber,
         riskScore: result.risk_score,
-        summary:
-          result.findings.length > 0
-            ? `${result.findings.length} finding${result.findings.length === 1 ? "" : "s"} were generated from the retrieved repository context.`
-            : "No actionable findings were generated from the retrieved repository context. This is not proof that the change is risk-free; inspect the coverage and evidence before merging.",
+        summary: result.assessment,
+        reviewDetails: {
+          assessment: result.assessment,
+          strengths: result.strengths,
+          recommendations: result.recommendations,
+          limitations: result.limitations,
+        },
       })
       .returning();
 

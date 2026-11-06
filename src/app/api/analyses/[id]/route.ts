@@ -36,6 +36,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const paths = [...new Set([...grouped.values()].map((item) => item.finding.filePath).filter((path): path is string => Boolean(path)))];
   const dependencies = paths.length > 0 ? await db.select({ sourcePath: fileDependencies.sourcePath, importedPath: fileDependencies.importedPath }).from(fileDependencies).where(eq(fileDependencies.repositoryId, analysisRow.repositoryId)) : [];
   const relevantDependencies = dependencies.filter((edge) => paths.includes(edge.sourcePath) || paths.includes(edge.importedPath));
+  const changedPaths = analysisRow.inputType === "pr" && analysisRow.inputText?.includes("Changed files:")
+    ? analysisRow.inputText.split("Changed files:")[1].split(/\r?\n/).map((path) => path.trim()).filter(Boolean)
+    : [];
 
-  return NextResponse.json({ analysis: analysisRow, repository, findings: [...grouped.values()], dependencies: relevantDependencies });
+  return NextResponse.json({ analysis: analysisRow, repository, findings: [...grouped.values()], dependencies: relevantDependencies, changedPaths });
 }

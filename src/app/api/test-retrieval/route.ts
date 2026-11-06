@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
+import { and, eq } from "drizzle-orm";
+import { db } from "@/db";
+import { repositories } from "@/db/schema";
 import { retrieveRelevantChunks } from "@/lib/retrieval";
 import { requireUser } from "@/lib/auth";
 
 export async function POST(request: Request) {
   try {
-    await requireUser();
-    const body = await request.json();
+    const user = await requireUser();
+    let body: Record<string, unknown>;
+    try { body = await request.json() as Record<string, unknown>; } catch { return NextResponse.json({ error: "Request body must be valid JSON" }, { status: 400 }); }
 
     const repositoryId = body.repositoryId;
     const query = body.query;
@@ -22,6 +26,9 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+
+    const [owned] = await db.select({ id: repositories.id }).from(repositories).where(and(eq(repositories.id, repositoryId), eq(repositories.userId, user.id))).limit(1);
+    if (!owned) return NextResponse.json({ error: "Repository not found" }, { status: 404 });
 
     const results = await retrieveRelevantChunks({
       repositoryId,
@@ -56,6 +63,7 @@ export async function POST(request: Request) {
       })),
     });
   } catch (error) {
+    if (error instanceof Error && error.message === "UNAUTHENTICATED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     console.error(
       "Retrieval test failed:",
       error

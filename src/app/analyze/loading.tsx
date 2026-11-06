@@ -1,1 +1,2 @@
-export default function Loading() { return <main className="min-h-screen animate-pulse bg-zinc-950 p-10 text-slate-500">Loading analysis workspace…</main>; }
+import { AppShell } from "@/components/app-shell";
+export default function Loading() { return <AppShell><main className="page-shell min-h-screen animate-pulse p-10 text-muted">Loading analysis workspace…</main></AppShell>; }

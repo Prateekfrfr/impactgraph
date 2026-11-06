@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, count, eq, isNull } from "drizzle-orm";
 
 import { db } from "@/db";
-import { repositories } from "@/db/schema";
+import { chunks, documents, repositories } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import {
   getGitHubRepository,
@@ -12,7 +12,8 @@ import {
 export async function POST(request: Request) {
   try {
     const user = await requireUser();
-    const body = await request.json();
+    let body: Record<string, unknown>;
+    try { body = await request.json() as Record<string, unknown>; } catch { return NextResponse.json({ error: "Request body must be valid JSON" }, { status: 400 }); }
     const url = body?.url;
 
     if (typeof url !== "string" || !url.trim()) {
@@ -59,7 +60,8 @@ export async function POST(request: Request) {
       .where(
         and(
           eq(repositories.owner, owner),
-          eq(repositories.name, repo)
+          eq(repositories.name, repo),
+          eq(repositories.userId, user.id)
         )
       )
       .limit(1);
@@ -108,7 +110,12 @@ export async function GET() {
       .where(eq(repositories.userId, user.id))
       .limit(100);
 
-    return NextResponse.json(repositoryList);
+    const enriched = await Promise.all(repositoryList.map(async (repository) => {
+      const [chunkTotals] = await db.select({ total: count(chunks.id) }).from(chunks).innerJoin(documents, eq(chunks.documentId, documents.id)).where(eq(documents.repositoryId, repository.id));
+      const [pendingTotals] = await db.select({ total: count(chunks.id) }).from(chunks).innerJoin(documents, eq(chunks.documentId, documents.id)).where(and(eq(documents.repositoryId, repository.id), isNull(chunks.embedding)));
+      return { ...repository, chunkCount: Number(chunkTotals?.total ?? 0), embeddingPendingCount: Number(pendingTotals?.total ?? 0) };
+    }));
+    return NextResponse.json(enriched);
   } catch (error) {
     if (error instanceof Error && error.message === "UNAUTHENTICATED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     console.error("GET /api/repositories failed:", error);

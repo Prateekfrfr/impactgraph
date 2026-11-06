@@ -43,11 +43,19 @@ function chunkSourceFile(
   content: string,
   analysis?: StaticAnalysisResult
 ): GeneratedChunk[] {
-  if (!analysis) {
-    return [];
-  }
-
   const lines = getLines(content);
+  if (!analysis || analysis.symbols.length === 0) {
+    const chunks: GeneratedChunk[] = [];
+    const windowSize = 80;
+    const overlap = 10;
+    for (let start = 0; start < lines.length; start += windowSize - overlap) {
+      const end = Math.min(lines.length, start + windowSize);
+      const text = lines.slice(start, end).join("\n").trim();
+      if (text) chunks.push({ content: text, chunkType: "section", startLine: start + 1, endLine: end, metadata: { fallback: true } });
+      if (end === lines.length) break;
+    }
+    return chunks;
+  }
 
   return analysis.symbols.map((symbol) => ({
     content: getLineRange(
