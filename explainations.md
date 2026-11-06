@@ -223,9 +223,9 @@ server-side limits. Those are real limitations, not hidden guarantees.
 
 ## Setup and debugging
 
-Requirements are Node.js, npm, PostgreSQL with pgvector, a GitHub token, a
-Gemini key for embeddings, and an OpenAI key for the current structured review
-adapter. Copy `.env.example` to a local environment file and fill values.
+Requirements are Node.js, npm, PostgreSQL with pgvector, a GitHub token, and a
+Gemini API key for embeddings and structured review generation. Copy
+`.env.example` to a local environment file and fill values.
 
 ```powershell
 npm install
@@ -312,7 +312,7 @@ honesty over coverage: an unverified lead or a ranked fallback is preferable to
 an invented dependency or fabricated source link. Before making a claim in an
 interview, inspect the exact route and migration in this repository and state
 which parts were verified locally versus dependent on GitHub, Google, Gemini,
-OpenAI, or Supabase credentials.
+Google Gemini, or Supabase credentials.
 
 ## Latest implementation notes
 

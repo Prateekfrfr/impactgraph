@@ -6,8 +6,8 @@ ImpactGraph is a GitHub-based code impact analysis platform. It helps answer:
 
 The application connects a public GitHub repository, indexes source and
 historical context, builds structure-aware chunks and embeddings, retrieves
-relevant code for a proposed change, asks an OpenAI structured-output adapter
-for impact findings, and verifies every cited evidence ID against the exact
+relevant code for a proposed change, asks Gemini for structured impact findings,
+and verifies every cited evidence ID against the exact
 chunks supplied to the model.
 It also includes a held-out evaluation harness for historical merged PRs.
 
@@ -125,6 +125,7 @@ repository data.
 | `/analyze` | Submit a description or select an open/merged PR |
 | `/analyses` | List saved reports for the signed-in user |
 | `/analyses/[id]` | View the grounded impact report |
+| `/profile` | View the signed-in account and repository workspace status |
 | `/eval` | Start and list evaluation runs |
 | `/eval/[runId]` | Inspect evaluation metrics and cases |
 
@@ -133,6 +134,8 @@ repository data.
 | Route | Purpose |
 | --- | --- |
 | `GET/POST /api/repositories` | List or connect repositories |
+| `GET /api/auth/me` | Read the current signed-in account |
+| `POST /api/auth/logout` | End the current session |
 | `POST /api/repositories/[id]/index` | Resumable file and historical ingestion |
 | `POST /api/repositories/[id]/embed` | Embedding backfill |
 | `GET /api/repositories/[id]/prs` | Live open PRs plus stored merged PRs |
@@ -150,16 +153,17 @@ Requirements:
 
 - Node.js compatible with the installed Next.js version.
 - Postgres/Supabase with pgvector enabled.
-- GitHub token.
+- Optional GitHub token (recommended for higher API rate limits).
 - Gemini API key.
 
 Create `.env.local`:
 
 ```env
 DATABASE_URL=your-postgres-connection-string
+# Optional; public repository access works without it, with lower rate limits.
 GITHUB_TOKEN=your-github-token
 GEMINI_API_KEY=your-gemini-api-key
-OPENAI_API_KEY=your-openai-api-key
+GEMINI_ANALYSIS_MODEL=gemini-3.6-flash
 GOOGLE_CLIENT_ID=your-google-client-id
 GOOGLE_CLIENT_SECRET=your-google-client-secret
 APP_URL=http://localhost:3000
@@ -176,8 +180,15 @@ default size instead of 20 at the former default of 50. Larger requests reduce
 request overhead; Gemini's account quotas and total input-token usage still
 apply to the full repository.
 
-The current analysis adapter uses OpenAI for structured impact reports, so
-`OPENAI_API_KEY` is required for analysis requests and is server-only.
+Gemini handles both embeddings and structured impact analysis. The server reads
+`GEMINI_API_KEY` from the environment; `GEMINI_ANALYSIS_MODEL` is optional and
+defaults to `gemini-3.6-flash`. Neither value is exposed to the browser.
+
+GitHub's REST API is used to fetch public repository trees and file contents,
+pull request metadata, and changed-file patches. The API integration is a core
+part of repository indexing and PR analysis; `GITHUB_TOKEN` only authenticates
+those requests to raise the available rate limit. The UI does not display a
+separate GitHub quota meter.
 
 Google OAuth is handled server-side. Configure the Google Cloud OAuth client
 with JavaScript origin `http://localhost:3000` and redirect URI

@@ -1,38 +1,38 @@
 import type { Metadata } from "next";
-import { Schibsted_Grotesk, IBM_Plex_Mono } from "next/font/google";
-import Script from "next/script";
 import "./globals.css";
-
-const sansFont = Schibsted_Grotesk({
-  subsets: ["latin"],
-  weight: ["400", "600", "700"],
-  variable: "--font-sans",
-  display: "swap",
-});
-
-const monoFont = IBM_Plex_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500"],
-  variable: "--font-mono",
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   title: "ImpactGraph",
-  description: "Predict breakages before you merge.",
+  description: "Predict what a PR could break, with the code to prove it.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="en"
-      className={`${sansFont.variable} ${monoFont.variable} h-full antialiased`}
       suppressHydrationWarning
+      className="h-full"
     >
       <head>
-        <Script id="impactgraph-theme-init" strategy="beforeInteractive">{`(()=>{try{const s=localStorage.getItem('impactgraph-theme');const t=s==='light'||s==='dark'?s:(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t;document.documentElement.classList.toggle('dark',t==='dark')}catch{}})()`}</Script>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function() {
+  try {
+    var saved = localStorage.getItem("impactgraph-theme");
+    var theme = saved === "light" ? "light" : "dark";
+    document.documentElement.dataset.theme = theme;
+    if (theme === "dark") {
+      document.documentElement.classList.add("dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+    }
+    document.documentElement.style.colorScheme = theme;
+  } catch(e) {}
+})()`,
+          }}
+        />
       </head>
-      <body className="min-h-full flex flex-col bg-[var(--canvas)] text-[var(--ink)] font-sans">
+      <body className="min-h-full flex flex-col bg-[var(--g)] text-[var(--t)] font-sans antialiased selection:bg-[var(--a)] selection:text-[var(--a-text)]">
         {children}
       </body>
     </html>

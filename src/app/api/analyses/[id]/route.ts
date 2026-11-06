@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import { db } from "@/db";
 import { analyses, documents, evidence, findings, chunks, repositories, fileDependencies } from "@/db/schema";
@@ -33,12 +33,50 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     grouped.set(row.finding.id, existing);
   }
 
-  const paths = [...new Set([...grouped.values()].map((item) => item.finding.filePath).filter((path): path is string => Boolean(path)))];
-  const dependencies = paths.length > 0 ? await db.select({ sourcePath: fileDependencies.sourcePath, importedPath: fileDependencies.importedPath }).from(fileDependencies).where(eq(fileDependencies.repositoryId, analysisRow.repositoryId)) : [];
-  const relevantDependencies = dependencies.filter((edge) => paths.includes(edge.sourcePath) || paths.includes(edge.importedPath));
   const changedPaths = analysisRow.inputType === "pr" && analysisRow.inputText?.includes("Changed files:")
     ? analysisRow.inputText.split("Changed files:")[1].split(/\r?\n/).map((path) => path.trim()).filter(Boolean)
     : [];
+  const indexedChangedDocuments = changedPaths.length > 0
+    ? await db.select({ path: documents.path }).from(documents).where(and(
+      eq(documents.repositoryId, analysisRow.repositoryId),
+      eq(documents.currentRevision, true),
+      inArray(documents.path, changedPaths),
+    ))
+    : [];
+  const indexedChangedPaths = new Set(indexedChangedDocuments.map((document) => document.path).filter((path): path is string => Boolean(path)));
+  const unindexedPaths = changedPaths.filter((path) => !indexedChangedPaths.has(path));
 
-  return NextResponse.json({ analysis: analysisRow, repository, findings: [...grouped.values()], dependencies: relevantDependencies, changedPaths });
+  const allDependencies = changedPaths.length > 0
+    ? await db.select({ sourcePath: fileDependencies.sourcePath, importedPath: fileDependencies.importedPath })
+      .from(fileDependencies)
+      .where(eq(fileDependencies.repositoryId, analysisRow.repositoryId))
+    : [];
+  const importersByDependency = new Map<string, typeof allDependencies>();
+  for (const edge of allDependencies) {
+    const importers = importersByDependency.get(edge.importedPath) ?? [];
+    importers.push(edge);
+    importersByDependency.set(edge.importedPath, importers);
+  }
+
+  const impactDepth = new Map(changedPaths.map((path) => [path, 0]));
+  const graphDependencies: typeof allDependencies = [];
+  let frontier = [...new Set(changedPaths)];
+  for (let depth = 1; depth <= 4 && frontier.length > 0 && impactDepth.size < 60; depth += 1) {
+    const next = new Set<string>();
+    for (const dependencyPath of frontier) {
+      for (const edge of importersByDependency.get(dependencyPath) ?? []) {
+        const existingDepth = impactDepth.get(edge.sourcePath);
+        if (existingDepth === undefined && impactDepth.size < 60) {
+          impactDepth.set(edge.sourcePath, depth);
+          next.add(edge.sourcePath);
+        }
+        if (impactDepth.get(edge.sourcePath) === depth) {
+          graphDependencies.push(edge);
+        }
+      }
+    }
+    frontier = [...next];
+  }
+
+  return NextResponse.json({ analysis: analysisRow, repository, findings: [...grouped.values()], dependencies: graphDependencies, changedPaths, unindexedPaths });
 }

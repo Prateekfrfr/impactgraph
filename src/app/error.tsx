@@ -1,5 +1,36 @@
 "use client";
 
-export default function Error({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  return <main className="page-shell min-h-screen p-10"><div className="surface mx-auto max-w-xl p-6"><p className="font-mono text-xs uppercase tracking-widest" style={{ color: "var(--high)" }}>ImpactGraph / request failed</p><h1 className="mt-3 text-2xl font-semibold">The report could not be completed.</h1><p className="mt-3 text-muted">Retry the request. If this persists, check repository indexing, GitHub rate limits, or model quota.</p><button onClick={reset} className="mt-6 bg-[var(--interactive)] px-4 py-2 text-sm text-white">Try again</button></div></main>;
+import { AppShell } from "@/components/app-shell";
+
+export default function Error({
+  reset,
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
+  return (
+    <AppShell>
+      <main className="blast-container min-h-[70vh] flex items-center justify-center">
+        <div className="panel max-w-lg w-full p-8 text-center border border-[var(--l)]">
+          <p className="font-mono text-xs uppercase tracking-wider text-[var(--r)] mb-2">
+            ImpactGraph / Request Failed
+          </p>
+          <h1 className="text-xl font-bold text-[var(--t)] mb-3">
+            The report could not be completed
+          </h1>
+          <p className="text-sm text-[var(--m)] mb-6 leading-relaxed">
+            Retry the request. If this persists, verify repository indexing, GitHub rate limits, or model quota.
+          </p>
+          <div className="flex justify-center gap-3">
+            <button onClick={reset} className="btn-primary">
+              Try again
+            </button>
+            <a href="/dashboard" className="btn-secondary">
+              Go to Repositories
+            </a>
+          </div>
+        </div>
+      </main>
+    </AppShell>
+  );
 }

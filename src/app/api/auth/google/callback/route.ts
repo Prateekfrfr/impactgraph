@@ -20,7 +20,7 @@ export async function GET(request: Request) {
     const profile = await exchangeGoogleCode(code);
     const user = await upsertGoogleUser(profile);
     await createSession(user.id);
-    return NextResponse.redirect(`${getAuthOrigin()}/`);
+    return NextResponse.redirect(`${getAuthOrigin()}/dashboard`);
   } catch (error) {
     const reason = getFailureReason(error);
     console.error("Google OAuth callback failed:", reason, error instanceof Error ? error.name : "unknown error");

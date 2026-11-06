@@ -4,7 +4,7 @@ import type { NextRequest } from "next/server";
 export function middleware(request: NextRequest) {
   const hasSession = Boolean(request.cookies.get("impactgraph_session")?.value);
   const pathname = request.nextUrl.pathname;
-  const protectedPage = pathname === "/dashboard" || pathname === "/analyze" || pathname.startsWith("/analyses") || pathname.startsWith("/eval");
+  const protectedPage = pathname === "/dashboard" || pathname === "/analyze" || pathname.startsWith("/analyses") || pathname.startsWith("/eval") || pathname.startsWith("/profile");
   const protectedApi = pathname.startsWith("/api/") && !pathname.startsWith("/api/auth/");
   if (!hasSession && (protectedPage || protectedApi)) {
     if (protectedApi) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -16,4 +16,4 @@ export function middleware(request: NextRequest) {
   return NextResponse.next();
 }
 
-export const config = { matcher: ["/dashboard", "/analyze", "/analyses/:path*", "/eval/:path*", "/api/:path*"] };
+export const config = { matcher: ["/dashboard", "/analyze", "/analyses/:path*", "/eval/:path*", "/profile/:path*", "/api/:path*"] };

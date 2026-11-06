@@ -1,24 +1,324 @@
 "use client";
-
-import Link from "next/link";
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 
-type Case = { prNumber: number; prTitle: string | null; predictedFiles: string[] | null; actualFiles: string[] | null; hitAt5: boolean | null; hitAt10: boolean | null; recallAt5: number | null; recallAt10: number | null; reciprocalRank: number | null };
-type Data = { run: { id: string; repositoryId: string; status: string; recallAt5: number | null; recallAt10: number | null; mrr: number | null; groundingRate: number | null; totalCases: number; cursor: number }; cases: Case[] };
+type Case = {
+  prNumber: number;
+  prTitle: string | null;
+  predictedFiles: string[] | null;
+  actualFiles: string[] | null;
+  hitAt5: boolean | null;
+  hitAt10: boolean | null;
+  recallAt5: number | null;
+  recallAt10: number | null;
+  reciprocalRank: number | null;
+  groundingVerifiedCount?: number;
+  groundingTotalCount?: number;
+};
+
+type Data = {
+  run: {
+    id: string;
+    repositoryId: string;
+    status: string;
+    recallAt5: number | null;
+    recallAt10: number | null;
+    mrr: number | null;
+    groundingRate: number | null;
+    totalCases: number;
+    cursor: number;
+    createdAt?: string;
+  };
+  cases: Case[];
+};
+
+type Repository = { id: string; owner: string; name: string };
+
+function getShortPath(path: string): string {
+  return path.split("/").pop() || path;
+}
+
+async function safeJson<T = unknown>(res: Response): Promise<T> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(res.ok ? "Invalid server response" : `Server error (${res.status})`);
+  }
+}
 
 export default function EvaluationRunPage({ params }: { params: Promise<{ runId: string }> }) {
+  const router = useRouter();
   const [data, setData] = useState<Data | null>(null);
+  const [repository, setRepository] = useState<Repository | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { params.then(({ runId }) => fetch(`/api/eval/${runId}`).then(async (response) => { const value = await response.json(); if (!response.ok) throw new Error(value.error ?? "Could not load evaluation"); setData(value); }).catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load evaluation"))); }, [params]);
+
+  useEffect(() => {
+    params.then(({ runId }) =>
+      fetch(`/api/eval/${runId}`)
+        .then(async (response) => {
+          if (!response.ok) {
+            const errData = await safeJson<{ error?: string }>(response).catch(() => ({ error: undefined }));
+            throw new Error(errData.error ?? "Could not load evaluation");
+          }
+          const value = await safeJson<Data>(response);
+          setData(value);
+
+          if (value.run?.repositoryId) {
+            fetch("/api/repositories")
+              .then(async (res) => {
+                if (!res.ok) return [];
+                return safeJson<Repository[]>(res).catch(() => []);
+              })
+              .then((repos: Repository[]) => {
+                const found = repos.find((r) => r.id === value.run.repositoryId);
+                if (found) setRepository(found);
+              })
+              .catch(() => undefined);
+          }
+        })
+        .catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load evaluation"))
+    );
+  }, [params]);
+
   async function continueRun() {
     if (!data) return;
-    setBusy(true); setError("");
-    try { const response = await fetch("/api/eval/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repositoryId: data.run.repositoryId, evalRunId: data.run.id }) }); const value = await response.json(); if (!response.ok) throw new Error(value.error ?? "Could not continue evaluation"); setData(value); } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not continue evaluation"); } finally { setBusy(false); }
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/eval/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repositoryId: data.run.repositoryId, evalRunId: data.run.id }),
+      });
+      const value = await safeJson<Data & { error?: string }>(response);
+      if (!response.ok) throw new Error(value.error ?? "Could not continue evaluation");
+      setData(value);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not continue evaluation");
+    } finally {
+      setBusy(false);
+    }
   }
-  if (error && !data) return <AppShell><main className="page-shell p-8"><div className="surface mx-auto max-w-xl p-6" role="alert" style={{ color: "var(--high)" }}>{error}</div></main></AppShell>;
-  if (!data) return <AppShell><main className="page-shell p-8 text-muted">Loading benchmark…</main></AppShell>;
-  const metrics = [["Recall@5", data.run.recallAt5], ["Recall@10", data.run.recallAt10], ["MRR", data.run.mrr], ["Grounding", data.run.groundingRate]];
-  return <AppShell><main className="page-shell px-6 py-10"><div className="mx-auto max-w-6xl"><Link href="/eval" className="text-sm text-interactive hover:underline">← Evaluation dashboard</Link><div className="mt-8 flex flex-wrap items-end justify-between gap-4 border-b hairline pb-7"><div><p className="font-mono text-xs text-muted">Run / {data.run.status}</p><h1 className="editorial-title mt-2 text-5xl font-semibold">Benchmark results</h1></div><div className="flex items-center gap-3"><span className="font-mono text-xs text-muted">{data.run.cursor} / {data.run.totalCases} cases</span>{data.run.status !== "complete" && <button onClick={continueRun} disabled={busy} className="bg-[var(--interactive)] px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{busy ? "Continuing…" : "Continue"}</button>}</div></div>{error && <p role="alert" className="mt-5 text-sm" style={{ color: "var(--high)" }}>{error}</p>}<div className="mt-8 grid grid-cols-2 gap-px border hairline bg-[var(--hairline)] lg:grid-cols-4">{metrics.map(([label, value]) => <div key={String(label)} className="surface p-5"><p className="text-xs text-muted">{label}</p><p className="editorial-title metric mt-3 text-4xl" style={{ color: "var(--low)" }}>{typeof value === "number" ? value.toFixed(3) : "—"}</p></div>)}</div><div className="mt-10 overflow-x-auto border hairline"><table className="w-full min-w-[800px] text-left text-sm"><thead className="surface-raised text-xs text-muted"><tr><th className="p-4">Case</th><th className="p-4">Recall</th><th className="p-4">MRR</th><th className="p-4">Retrieved ranking</th><th className="p-4">Expected changed files</th></tr></thead><tbody>{data.cases.length === 0 ? <tr><td colSpan={5} className="p-6 text-muted">No cases have been processed yet.</td></tr> : data.cases.map((item) => <tr key={item.prNumber} className="border-t hairline align-top"><td className="p-4"><span className="font-mono text-interactive">#{item.prNumber}</span><p className="mt-1 max-w-xs">{item.prTitle || "Untitled PR"}</p></td><td className="p-4 font-mono text-xs">{item.recallAt5?.toFixed(2) ?? "—"} @5<br />{item.recallAt10?.toFixed(2) ?? "—"} @10</td><td className="p-4 font-mono">{item.reciprocalRank?.toFixed(3) ?? "0.000"}</td><td className="p-4"><details><summary className="cursor-pointer text-interactive">{item.predictedFiles?.length ?? 0} files</summary><pre className="mt-3 whitespace-pre-wrap font-mono text-xs text-muted">{item.predictedFiles?.map((path, index) => `${index + 1}. ${path}`).join("\n") || "No predicted paths"}</pre></details></td><td className="p-4"><details><summary className="cursor-pointer text-interactive">{item.actualFiles?.length ?? 0} files</summary><pre className="mt-3 whitespace-pre-wrap font-mono text-xs text-muted">{item.actualFiles?.join("\n") || "No expected paths"}</pre></details></td></tr>)}</tbody></table></div></div></main></AppShell>;
+
+  if (error && !data) {
+    return (
+      <AppShell>
+        <div className="blast-container">
+          <div
+            role="alert"
+            className="border border-[var(--r)] bg-[var(--q)] p-6 text-[14px] text-[var(--r)] rounded-[12px] max-w-xl"
+          >
+            <p className="font-bold">{error}</p>
+            <div className="mt-4">
+              <Link href="/eval" className="btn-secondary">
+                Back to evaluation
+              </Link>
+            </div>
+          </div>
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (!data) {
+    return (
+      <AppShell>
+        <div className="blast-container space-y-6 animate-pulse">
+          <div className="space-y-2">
+            <div className="h-8 bg-[var(--p)] rounded w-64" />
+            <div className="h-4 bg-[var(--p)] rounded w-96" />
+          </div>
+          <div className="grid grid-cols-4 gap-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="panel h-28" />
+            ))}
+          </div>
+          <div className="panel h-96" />
+        </div>
+      </AppShell>
+    );
+  }
+
+  const repoName = repository ? `${repository.owner}/${repository.name}` : "";
+  const runLabel = `Run on ${repoName || "repository"}`;
+  const totalMergedPrs = data.run.totalCases || 0;
+
+  const recall5Val = typeof data.run.recallAt5 === "number" ? data.run.recallAt5.toFixed(2) : "--";
+  const recall10Val = typeof data.run.recallAt10 === "number" ? data.run.recallAt10.toFixed(2) : "--";
+  const mrrVal = typeof data.run.mrr === "number" ? data.run.mrr.toFixed(2) : "--";
+  const groundingVal =
+    typeof data.run.groundingRate === "number"
+      ? `${Math.round(data.run.groundingRate * 100)}%`
+      : "--";
+
+  const casesList: Case[] = data.cases || [];
+
+  return (
+    <AppShell>
+      <div className="blast-container">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-8">
+          <div>
+            <h1 className="page-title text-[28px]">
+              {runLabel}
+            </h1>
+            <p className="page-sub text-[14px] text-[var(--m)] mt-1">
+              {totalMergedPrs} merged PRs. Retrieval saw only each title and description, never the diff.
+            </p>
+          </div>
+
+          <div className="shrink-0 flex items-center gap-3">
+            {data.run.status !== "complete" && (
+              <button
+                type="button"
+                onClick={continueRun}
+                disabled={busy}
+                className="btn-primary"
+              >
+                {busy ? "Continuing…" : "Continue run"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => router.push("/eval")}
+              className="btn-secondary"
+            >
+              Start new run
+            </button>
+          </div>
+        </div>
+
+        {/* Four 3-col metric tiles */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+          <div className="panel p-5">
+            <p className="text-[13px] text-[var(--m)]">Recall@5</p>
+            <p className="font-mono text-[30px] font-extrabold text-[var(--t)] tabular-nums mt-2 leading-none">
+              {recall5Val}
+            </p>
+            <p className="text-[12px] text-[var(--m)] mt-2">Expected files in the top 5</p>
+          </div>
+
+          <div className="panel p-5">
+            <p className="text-[13px] text-[var(--m)]">Recall@10</p>
+            <p className="font-mono text-[30px] font-extrabold text-[var(--t)] tabular-nums mt-2 leading-none">
+              {recall10Val}
+            </p>
+            <p className="text-[12px] text-[var(--m)] mt-2">Expected files in the top 10</p>
+          </div>
+
+          <div className="panel p-5">
+            <p className="text-[13px] text-[var(--m)]">MRR</p>
+            <p className="font-mono text-[30px] font-extrabold text-[var(--t)] tabular-nums mt-2 leading-none">
+              {mrrVal}
+            </p>
+            <p className="text-[12px] text-[var(--m)] mt-2">Rank of first expected file</p>
+          </div>
+
+          <div className="panel p-5">
+            <p className="text-[13px] text-[var(--m)]">Grounding</p>
+            <p className="font-mono text-[30px] font-extrabold text-[var(--t)] tabular-nums mt-2 leading-none">
+              {groundingVal}
+            </p>
+            <p className="text-[12px] text-[var(--m)] mt-2">Findings with valid evidence</p>
+          </div>
+        </div>
+
+        {/* 12-col Cases Panel */}
+        <div className="panel p-6">
+          <div className="pb-4 border-b border-[var(--l)]">
+            <h2 className="text-[16px] font-bold text-[var(--t)]">Cases in run</h2>
+            <p className="text-[13px] text-[var(--m)] mt-0.5">
+              Where retrieval ranked each changed file
+            </p>
+          </div>
+
+          <div className="overflow-x-auto pt-4 min-h-[160px]">
+            {casesList.length === 0 ? (
+              <div className="py-12 text-center text-[13px] text-[var(--m)]">
+                No benchmark cases recorded for this evaluation run.
+              </div>
+            ) : (
+              <table className="w-full text-left text-[13px] border-collapse min-w-[680px]">
+                <thead>
+                  <tr className="border-b border-[var(--l)] text-[12px] text-[var(--m)]">
+                    <th className="py-3 pr-4 font-medium w-[280px]">Merged PR</th>
+                    <th className="py-3 px-4 font-medium">Changed files</th>
+                    <th className="py-3 pl-4 text-right font-medium w-[120px]">Grounding</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--l)]">
+                  {casesList.map((c) => {
+                    const actual = Array.isArray(c.actualFiles) ? c.actualFiles : [];
+                    const predicted = Array.isArray(c.predictedFiles) ? c.predictedFiles : [];
+
+                    const verifiedCount = c.groundingVerifiedCount ?? 0;
+                    const totalCount = c.groundingTotalCount ?? actual.length;
+
+                    return (
+                      <tr key={c.prNumber} className="hover:bg-[var(--q)] transition-colors">
+                        <td className="py-4 pr-4 align-middle">
+                          <p className="font-bold text-[14px] text-[var(--t)]">
+                            {c.prTitle || `Pull request #${c.prNumber}`}
+                          </p>
+                          <p className="font-mono text-[12px] text-[var(--m)] mt-0.5 tabular-nums">
+                            #{c.prNumber}
+                          </p>
+                        </td>
+
+                        <td className="py-4 px-4 align-middle">
+                          <div className="flex flex-wrap gap-2 items-center">
+                            {actual.map((rawFile) => {
+                              const shortFile = getShortPath(rawFile);
+                              const rankIndex = predicted.findIndex((p) => {
+                                const pShort = getShortPath(p);
+                                return (
+                                  pShort.toLowerCase() === shortFile.toLowerCase() ||
+                                  p.toLowerCase().includes(shortFile.toLowerCase())
+                                );
+                              });
+
+                              const isHit = rankIndex !== -1 && rankIndex < 10;
+                              const rank = rankIndex + 1;
+
+                              if (isHit) {
+                                return (
+                                  <span
+                                    key={rawFile}
+                                    className="px-2 py-1 bg-[var(--q)] border border-[var(--l)] rounded-[6px] font-mono text-[12px] text-[var(--t)] tabular-nums"
+                                  >
+                                    #{rank} {shortFile}
+                                  </span>
+                                );
+                              } else {
+                                return (
+                                  <span
+                                    key={rawFile}
+                                    className="px-2 py-1 bg-transparent border border-dashed border-[var(--r)] text-[var(--r)] rounded-[6px] font-mono text-[12px] tabular-nums"
+                                  >
+                                    missed {shortFile}
+                                  </span>
+                                );
+                              }
+                            })}
+                          </div>
+                        </td>
+
+                        <td className="py-4 pl-4 align-middle text-right font-mono text-[13px] text-[var(--t)] tabular-nums">
+                          {verifiedCount} of {totalCount}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      </div>
+    </AppShell>
+  );
 }

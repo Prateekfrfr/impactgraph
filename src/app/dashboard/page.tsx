@@ -8,10 +8,10 @@ export default async function DashboardPage() {
   if (!user) redirect("/?auth=required");
 
   return (
-    <AppShell>
-      <main className="content-container">
-        <RepositoryOnboarding />
-      </main>
+    <AppShell initialUser={user}>
+      <div className="blast-container">
+        <RepositoryOnboarding initialUser={user} />
+      </div>
     </AppShell>
   );
 }
