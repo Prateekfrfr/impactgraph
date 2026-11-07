@@ -1,267 +1,167 @@
 # ImpactGraph
 
-ImpactGraph is a GitHub-based code impact analysis platform. It helps answer:
+**A GitHub pull request impact analyzer that connects changed code to repository structure, evidence, and review actions.**
 
-> Which parts of this repository could break, regress, or require follow-up work before a change is merged?
+ImpactGraph helps an engineer investigate what a pull request changed, which indexed modules import the affected code, what exported TypeScript/JavaScript contracts changed, which tests may be relevant, and what evidence is still missing. It combines deterministic static checks with optional Gemini explanations. It is a review assistant; it does not approve or merge pull requests.
 
-The application connects a public GitHub repository, indexes source and
-historical context, builds structure-aware chunks and embeddings, retrieves
-relevant code for a proposed change, asks Gemini for structured impact findings,
-and verifies every cited evidence ID against the exact
-chunks supplied to the model.
-It also includes a held-out evaluation harness for historical merged PRs.
+## Why it exists
 
-## Capabilities
+Pull request diffs show edited lines, but consequences often appear in consumers, shared types, tests, or critical paths elsewhere. ImpactGraph brings live GitHub changes together with an indexed repository view and explains both its findings and its uncertainty.
 
-### Repository onboarding
+## Feature status
 
-From `/`, a user can paste a public GitHub URL. ImpactGraph validates it, creates
-a repository record, downloads supported files in resumable batches, runs
-TypeScript-aware static analysis, stores documents, creates chunks and import
-edges, and runs the embedding backfill.
+| Feature | Status |
+| --- | --- |
+| GitHub integration | Live PR metadata, up to 200 commit records, and paginated file listing. Optional server-level token; per-user GitHub OAuth/App and user-authorized private access are not implemented. |
+| Diff analysis | Actual GitHub patch/status/counts; base/head source fetched for up to 20 TS/JS files. Large PR/file analysis may be incomplete. |
+| Dependency analysis | `ts-morph` import extraction and bounded reverse file-graph traversal from indexed snapshot. Symbol/runtime impact remains partial. |
+| Breaking-change detection | Partial TS/JS exported declaration shape and signature comparison; potential findings, not full-program type checking. |
+| Risk scoring | Deterministic weighted score for live PRs with visible factors and merge-readiness rules. Heuristic, not incident probability. |
+| Test impact analysis | Name/content-based test suggestions; no coverage measurement or automatic execution. |
+| AI explanations | Optional Gemini explanation grounded to retrieved chunks; evidence ID validation; deterministic PR result can persist without AI. |
+| CI/CD integration | Not implemented. No check-run, workflow, or deployment status ingestion. |
 
-Indexing persists a cursor. Re-running it resumes from the existing cursor and
-skips documents with the same path and SHA. Existing chunks and embeddings are
-not regenerated unnecessarily.
+## Screenshots
 
-### Live PR analysis
+No product screenshots are currently checked into the repository. Capture these views after configuring a working local environment: authenticated dashboard, PR selection, report merge-readiness panel, dependency map, and detailed static finding. No placeholder images are presented as real product screens.
 
-The predictor supports free-text changes plus live open PRs and stored merged
-PRs. For a PR, it fetches the current title, body, changed paths, and patches.
-Changed paths are explicitly added to retrieval so vague PR descriptions do not
-hide risks in the actual code diff.
+## How analysis works
 
-Reports contain a 0–100 risk score, findings, impact type, confidence, reasoning,
-grounded/unverified status, evidence snippets, retrieval scores, and GitHub
-source links where source metadata is available.
-
-### Grounding verification
-
-The model receives evidence chunks with IDs. After generation, every finding is
-checked against the exact retrieved chunk ID set:
-
-```text
-LLM evidence_ids -> exact retrieved IDs
-valid IDs       -> evidence rows may be saved
-invalid IDs     -> discarded
-verified        -> true only when every cited ID is valid and at least one exists
+```mermaid
+flowchart LR
+  A[Connect repository] --> B[Index files, chunks, imports]
+  B --> C[Select live PR]
+  C --> D[Fetch metadata, patches, bounded base/head files]
+  D --> E[AST export checks + reverse importer traversal]
+  B --> F[Hybrid evidence retrieval]
+  E --> G[Deterministic risk + readiness]
+  F --> H[Optional Gemini explanation]
+  H --> I[Validate evidence IDs]
+  G --> J[Persist report]
+  I --> J
 ```
 
-This prevents fabricated or out-of-context evidence relationships.
-
-### Evaluation
-
-Evaluation uses historical merged PRs because their changed files provide known
-ground truth. It intentionally uses only PR title and body for the retrieval
-query to avoid diff leakage. Each request processes five cases, persists a
-cursor, fetches exact changed files, ranks unique retrieved paths, and computes
-Recall@5, Recall@10, MRR, and grounding rate.
-
-Open PR analysis is for prediction before merge. Merged PR evaluation is for
-measuring retrieval quality after the actual outcome is known.
+The report includes actual changed files and patches where GitHub provides them, potential exported API changes, indexed consumers, likely test recommendations, a weighted risk breakdown, evidence gaps, and actions to review. A valid evidence citation confirms that a chunk was supplied to the model; it does not prove the conclusion.
 
 ## Architecture
 
-```text
-GitHub REST / Octokit
-        |
-        v
-repositories -> documents -> chunks -> embeddings
-        |              |         |
-        |              +---------+---- hybrid retrieval
-        |                              (vector + lexical + dependencies + paths)
-        |                                               |
-        v                                               v
-  Next.js API routes ----------------------------> Gemini analysis
-        |                                               |
-        +--> analyses -> findings -> evidence <---------+
-        |
-        +--> eval_runs -> eval_cases
+```mermaid
+flowchart TD
+  UI[Next.js App Router] --> API[Authenticated route handlers]
+  API --> GH[GitHub REST / Octokit]
+  API --> DB[(Postgres + pgvector via Drizzle)]
+  DB --> RET[Vector, lexical, path, and dependency retrieval]
+  API --> STATIC[ts-morph PR analysis + deterministic score]
+  RET --> AI[Optional Gemini]
+  AI --> GROUND[Evidence ID validation]
+  STATIC --> REPORT[Saved report]
+  GROUND --> REPORT
 ```
 
-The main modules are:
+Primary modules: `src/lib/github.ts`, `src/lib/static-analysis.ts`, `src/lib/pr-impact.ts`, `src/lib/retrieval.ts`, `src/lib/grounding.ts`, `src/lib/analysis.ts`, and `src/db/schema.ts`. More detail: [architecture](docs/ARCHITECTURE.md), [analysis engine](docs/ANALYSIS_ENGINE.md), and [dependency model](docs/DEPENDENCY_ANALYSIS.md).
 
-| Module | Responsibility |
-| --- | --- |
-| `src/lib/github.ts` | GitHub repository, file, PR, issue, and changed-file access |
-| `src/lib/ingestion.ts` | File filtering and document classification |
-| `src/lib/static-analysis.ts` | TypeScript/JavaScript symbols and imports |
-| `src/lib/chunking.ts` | Structure-aware source, Markdown, PR, and issue chunks |
-| `src/lib/embeddings.ts` | Gemini embeddings and quota handling |
-| `src/lib/retrieval.ts` | Semantic, lexical, dependency, path, and recency retrieval |
-| `src/lib/llm.ts` | Gemini structured-analysis adapter |
-| `src/lib/grounding.ts` | Exact evidence-ID verification |
-| `src/lib/evaluation.ts` | Cursor-batched benchmark execution and metrics |
-| `src/lib/historical-ingestion.ts` | Idempotent PR and issue synchronization |
-| `src/db/schema.ts` | Drizzle schema for operational and evaluation data |
+## Risk and merge readiness
 
-## Data model
+The live PR score is calculated in application code from change complexity, indexed importer impact, detected contract changes, a test-discovery signal, and a critical-path name heuristic. Default weights are 20%, 25%, 25%, 15%, and 15%. Configurable weights, equations, examples, and interpretation are documented in [RISK_SCORING.md](docs/RISK_SCORING.md). Score bands are Low (0–20), Moderate (21–40), High (41–70), and Critical (71–100).
 
-- `repositories`: GitHub identity, indexing cursor/status, and embedding status.
-- `documents`: source files, pull requests, issues, and documentation.
-- `chunks`: structure-aware text segments with optional 1536-dimensional vectors.
-- `file_dependencies`: static import relationships.
-- `analyses`: one record per impact-analysis request.
-- `findings`: generated claims and verification state.
-- `evidence`: valid finding-to-document/chunk relationships only.
-- `eval_runs`: benchmark metrics and cursor state.
-- `eval_cases`: per-PR predictions, ground truth, hit metrics, and grounding counts.
+Merge readiness includes severity counts and whether patch/source evidence is complete. Unknown or unsupported evidence is not scored as proof of safety. `LOW RISK` is not approval. The system never approves or merges a PR.
 
-The additive evaluation migration is `drizzle/0002_evaluation_metrics.sql`.
-The additive authentication migration is `drizzle/0003_google_auth_ownership.sql`.
-Revision-aware retrieval and per-case recall fields are in
-`drizzle/0004_revision_and_recall.sql`; structured review details are in
-`drizzle/0005_review_details.sql`. These migrations do not delete or rebuild
-repository data.
+## Technology
 
-## Routes
+- Next.js 16 App Router, React 19, TypeScript
+- PostgreSQL, pgvector, Drizzle ORM
+- Octokit REST API
+- `ts-morph` for TypeScript/JavaScript AST extraction
+- Gemini for embeddings and optional evidence-grounded explanations
+- Google OAuth for ImpactGraph sign-in
 
-### Pages
+## Setup
 
-| Route | Purpose |
-| --- | --- |
-| `/` | Public product explanation and Google sign-in |
-| `/dashboard` | Authenticated repository onboarding and workspace |
-| `/analyze` | Submit a description or select an open/merged PR |
-| `/analyses` | List saved reports for the signed-in user |
-| `/analyses/[id]` | View the grounded impact report |
-| `/profile` | View the signed-in account and repository workspace status |
-| `/eval` | Start and list evaluation runs |
-| `/eval/[runId]` | Inspect evaluation metrics and cases |
+Prerequisites: Node.js compatible with the installed Next.js version, PostgreSQL with pgvector, and (for enabled features) Google OAuth and Gemini credentials. Public GitHub API access works without a token at a lower rate limit.
 
-### API
-
-| Route | Purpose |
-| --- | --- |
-| `GET/POST /api/repositories` | List or connect repositories |
-| `GET /api/auth/me` | Read the current signed-in account |
-| `POST /api/auth/logout` | End the current session |
-| `POST /api/repositories/[id]/index` | Resumable file and historical ingestion |
-| `POST /api/repositories/[id]/embed` | Embedding backfill |
-| `GET /api/repositories/[id]/prs` | Live open PRs plus stored merged PRs |
-| `POST /api/analyze` | Retrieve, generate, ground, and persist an analysis |
-| `GET /api/analyses/[id]` | Unified analysis report query |
-| `GET /api/analyses` | List the signed-in user's saved reports |
-| `POST /api/eval/run` | Create/process a five-case evaluation batch |
-| `GET /api/eval/run` | List evaluation runs |
-| `GET /api/eval/[id]` | Read a run and its cases |
-| `POST /api/test-retrieval` | Inspect retrieval results manually |
-
-## Local setup
-
-Requirements:
-
-- Node.js compatible with the installed Next.js version.
-- Postgres/Supabase with pgvector enabled.
-- Optional GitHub token (recommended for higher API rate limits).
-- Gemini API key.
-
-Create `.env.local`:
+Create `.env.local` in the repository root:
 
 ```env
 DATABASE_URL=your-postgres-connection-string
-# Optional; public repository access works without it, with lower rate limits.
-GITHUB_TOKEN=your-github-token
+GITHUB_TOKEN=optional-server-side-github-token
 GEMINI_API_KEY=your-gemini-api-key
 GEMINI_ANALYSIS_MODEL=gemini-3.6-flash
 GOOGLE_CLIENT_ID=your-google-client-id
 GOOGLE_CLIENT_SECRET=your-google-client-secret
 APP_URL=http://localhost:3000
+# Optional score weights as fractions; values are normalized together.
+RISK_WEIGHT_COMPLEXITY=0.20
+RISK_WEIGHT_DEPENDENCIES=0.25
+RISK_WEIGHT_BREAKING=0.25
+RISK_WEIGHT_TESTS=0.15
+RISK_WEIGHT_CRITICALITY=0.15
 ```
 
-`GEMINI_EMBED_BATCH_SIZE` is optional. Never commit environment files.
-Embedding backfill defaults to 100 chunks per Gemini request (the endpoint's
-maximum) to reduce request count. Set `GEMINI_EMBED_BATCH_SIZE` to a value from
-1 to 100 to tune the request size for your account. A backfill run keeps
-processing pending chunks until it finishes or Gemini reports a quota/rate
-limit; completed embeddings are saved, and a later run resumes only the
-remaining chunks. For example, 1,000 pending chunks use 10 requests at the
-default size instead of 20 at the former default of 50. Larger requests reduce
-request overhead; Gemini's account quotas and total input-token usage still
-apply to the full repository.
+Set up Google OAuth with origin `http://localhost:3000` and redirect URI `http://localhost:3000/api/auth/google/callback`. `GITHUB_TOKEN` is a server-wide token, not a per-user OAuth connection. Do not commit environment files or expose secrets with `NEXT_PUBLIC_` variables.
 
-Gemini handles both embeddings and structured impact analysis. The server reads
-`GEMINI_API_KEY` from the environment; `GEMINI_ANALYSIS_MODEL` is optional and
-defaults to `gemini-3.6-flash`. Neither value is exposed to the browser.
-
-GitHub's REST API is used to fetch public repository trees and file contents,
-pull request metadata, and changed-file patches. The API integration is a core
-part of repository indexing and PR analysis; `GITHUB_TOKEN` only authenticates
-those requests to raise the available rate limit. The UI does not display a
-separate GitHub quota meter.
-
-Google OAuth is handled server-side. Configure the Google Cloud OAuth client
-with JavaScript origin `http://localhost:3000` and redirect URI
-`http://localhost:3000/api/auth/google/callback` for local development. Keep
-`GOOGLE_CLIENT_SECRET` out of client code and do not prefix it with
-`NEXT_PUBLIC_`. No production domain is assumed; set `APP_URL` to the actual
-deployed origin and register its matching callback before deployment.
-
-Run locally:
+Install, migrate using the project's configured database workflow, and run locally:
 
 ```powershell
 npm install
+npx drizzle-kit migrate
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000), connect a repository, wait
-for indexing and embeddings, then run an analysis.
+Open `http://localhost:3000`, sign in, connect a repository, complete indexing and embedding backfill, then select a PR from `/analyze`. No GitHub, OAuth, database, or Gemini credentials are included in this repository.
 
-Validate changes:
+## Verification
 
 ```powershell
-npx tsc --noEmit
-npm run lint
-npm run test:grounding
-npx drizzle-kit check
-npm run build
+npx.cmd tsc --noEmit
+npm.cmd run lint
+npm.cmd run test:grounding
+npm.cmd run test:pr-impact
+npx.cmd drizzle-kit check
+npm.cmd run build
 ```
 
-## Recommended workflow
+These local checks do not verify live OAuth, real GitHub access, model quota, database connectivity, or an end-to-end browser workflow. Tests recommended in a saved PR report are not executed by ImpactGraph.
 
-1. Connect a public GitHub repository from `/`.
-2. Let indexing finish.
-3. Let embedding backfill finish.
-4. Open `/analyze`.
-5. Select an open PR for pre-merge prediction or enter a change description.
-6. Review risk, findings, verification, and evidence.
-7. Use `/eval` to benchmark against historical merged PRs.
+## Security and data flow
 
-If a run is interrupted, resume it. The cursor, SHA checks, and historical
-external IDs are designed to avoid rebuilding completed work.
+Application users authenticate through Google. Repository operations are scoped by the user's stored repository ownership. GitHub, Google, Gemini, and database credentials remain server-side. Repository source may be sent to Gemini when that optional feature is configured. Repository text is untrusted and prompt-injection instructions are treated as data, but this is not a formal security guarantee. See [SECURITY.md](docs/SECURITY.md).
 
-## Current limitations
+## Repository layout
 
-- Only public GitHub repositories are supported.
-- The default file filter focuses on TypeScript, JavaScript, Markdown, and MDX.
-- CI workflow results, deployment status, and CodeRabbit review comments are
-  not yet structured integrations.
-- A changed file that is not indexed can be shown through the live PR patch, but
-  findings based on it may remain unverified because no stored chunk exists.
-- Evaluation is point-in-time; a full longitudinal trend chart is still a
-  product opportunity.
-- Benchmarks consume GitHub and Gemini API quota.
+```text
+src/app/        Next.js pages and API route handlers
+src/components/ UI components, report graph, onboarding
+src/db/         Drizzle schema and database connection
+src/lib/        GitHub, ingestion, retrieval, AST, risk, auth, AI
+src/prompts/    Structured AI explanation prompt
+drizzle/        Additive SQL migrations
+docs/           Architecture, analysis, security, and interview notes
+```
 
-## Ideas to make ImpactGraph more impressive
+## Known limitations
 
-1. **CI/CD-aware analysis:** index GitHub workflows, Dockerfiles, Terraform,
-   deployment manifests, and fetch check-run results so reports can explain
-   production pipeline impact.
-2. **CodeRabbit/review intelligence:** ingest review threads separately and
-   compare ImpactGraph predictions with reviewer concerns and actual CI failures.
-3. **GitHub App and PR checks:** post risk summaries directly on every PR with
-   configurable warning/failure thresholds.
-4. **Incremental indexing:** index only changed files and their dependency
-   neighborhood for low-latency large-repository analysis.
-5. **Interactive dependency graph:** visualize changed symbols, consumers,
-   tests, APIs, services, and deployment workflows with evidence on each edge.
-6. **Confidence calibration:** compare predicted confidence with evaluation
-   outcomes so confidence bands acquire measurable meaning.
-7. **Better benchmarks:** add strict fractional recall, precision, NDCG,
-   language-specific metrics, and PR-size breakdowns.
-8. **Human feedback:** let engineers mark findings useful, incorrect, duplicate,
-   or missing and use feedback to tune retrieval and prompts.
-9. **Policy rules:** enforce rules for API changes, migrations, auth changes,
-   production workflows, and required reviewers.
-10. **Actionable remediation:** recommend tests, reviewers, rollout plans, and
-    follow-up checks instead of returning only a risk score.
+Private GitHub access is limited to the configured server token; analysis is bounded to 100 PR files and 20 TS/JS source pairs; static analysis is not a full type checker; other languages are unsupported for semantic analysis; test recommendations do not measure coverage; no tests are run on the user's repository; background jobs, CI integration, and historical regression intelligence are not implemented. See [KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md).
+
+## Roadmap
+
+1. GitHub App installation and per-user private repository authorization.
+2. Background jobs and incremental PR-head indexing with persistent progress.
+3. Full-program head-revision type checking and richer symbol-level consumer analysis.
+4. Explicitly configured test/CI result integration and measured coverage.
+5. Historical regression context and useful analysis trend views.
+
+## Documentation
+
+- [Project overview](docs/PROJECT_OVERVIEW.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Analysis engine](docs/ANALYSIS_ENGINE.md)
+- [Dependency analysis](docs/DEPENDENCY_ANALYSIS.md)
+- [Risk scoring](docs/RISK_SCORING.md)
+- [Breaking changes](docs/BREAKING_CHANGES.md)
+- [Test impact](docs/TEST_IMPACT_ANALYSIS.md)
+- [AI reasoning](docs/AI_REASONING.md)
+- [Security](docs/SECURITY.md)
+- [Architecture decisions](docs/DECISIONS.md)
+- [Interview preparation (46 questions)](docs/INTERVIEW_PREPARATION.md)
+- [Development log](docs/DEVELOPMENT_LOG.md)
+- [Changelog](docs/CHANGELOG.md)

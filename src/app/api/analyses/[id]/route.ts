@@ -33,9 +33,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     grouped.set(row.finding.id, existing);
   }
 
-  const changedPaths = analysisRow.inputType === "pr" && analysisRow.inputText?.includes("Changed files:")
+  const details = analysisRow.reviewDetails as { changedPaths?: unknown } | null;
+  const savedPaths = Array.isArray(details?.changedPaths) ? details.changedPaths.filter((path): path is string => typeof path === "string") : null;
+  const changedPaths = savedPaths ?? (analysisRow.inputType === "pr" && analysisRow.inputText?.includes("Changed files:")
     ? analysisRow.inputText.split("Changed files:")[1].split(/\r?\n/).map((path) => path.trim()).filter(Boolean)
-    : [];
+    : []);
   const indexedChangedDocuments = changedPaths.length > 0
     ? await db.select({ path: documents.path }).from(documents).where(and(
       eq(documents.repositoryId, analysisRow.repositoryId),

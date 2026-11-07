@@ -34,7 +34,6 @@ Every finding MUST cite one or more evidence IDs from the provided evidence.
 Return valid JSON matching exactly this structure:
 
 {
-  "risk_score": 0,
   "assessment": "string",
   "strengths": ["string"],
   "recommendations": ["string"],
@@ -52,7 +51,6 @@ Return valid JSON matching exactly this structure:
 }
 
 Rules:
-- risk_score must be an integer from 0 to 100.
 - confidence must be between 0 and 1.
 - evidence_ids must contain ONLY IDs that exist in the evidence provided.
 - If there is insufficient evidence, make fewer findings rather than guessing.

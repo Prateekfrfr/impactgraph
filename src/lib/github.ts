@@ -1,13 +1,7 @@
 import { Octokit } from "@octokit/rest";
 
-const token = process.env.GITHUB_TOKEN;
-
-if (!token) {
-  throw new Error("GITHUB_TOKEN is not configured");
-}
-
 export const octokit = new Octokit({
-  auth: token,
+  ...(process.env.GITHUB_TOKEN ? { auth: process.env.GITHUB_TOKEN } : {}),
   userAgent: "ImpactGraph",
 });
 
@@ -88,6 +82,18 @@ export async function getFileContent(
   });
 
   return response.data;
+}
+
+export async function getFileText(owner: string, repo: string, path: string, ref: string): Promise<string | null> {
+  try {
+    const content = await getFileContent(owner, repo, path, ref);
+    if (Array.isArray(content) || content.type !== "file" || content.encoding !== "base64" || !content.content) return null;
+    return Buffer.from(content.content, "base64").toString("utf8");
+  } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (status === 404) return null;
+    throw error;
+  }
 }
 
 export async function getMergedPullRequests(
@@ -172,6 +178,17 @@ export async function getOpenPullRequests(owner: string, repo: string) {
 }
 
 export async function getPullRequestFiles(owner: string, repo: string, pullNumber: number) {
-  const response = await octokit.rest.pulls.listFiles({ owner, repo, pull_number: pullNumber, per_page: 100 });
-  return response.data;
+  return octokit.paginate(octokit.rest.pulls.listFiles, {
+    owner, repo, pull_number: pullNumber, per_page: 100,
+  });
+}
+
+export async function getPullRequestCommits(owner: string, repo: string, pullNumber: number) {
+  const commits = [];
+  for (let page = 1; page <= 2; page += 1) {
+    const response = await octokit.rest.pulls.listCommits({ owner, repo, pull_number: pullNumber, per_page: 100, page });
+    commits.push(...response.data);
+    if (response.data.length < 100) break;
+  }
+  return commits;
 }

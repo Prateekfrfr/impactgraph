@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:grounding": "tsx src/scripts/test-grounding.ts"
+    "test:grounding": "tsx src/scripts/test-grounding.ts",
+    "test:pr-impact": "tsx src/scripts/test-pr-impact.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
