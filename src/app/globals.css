@@ -1,23 +1,47 @@
 @import "tailwindcss";
 
 :root {
-  --font-sans: "Segoe UI", Inter, -apple-system, BlinkMacSystemFont, Arial, sans-serif;
-  --font-mono: "Cascadia Code", Consolas, "SFMono-Regular", monospace;
-  --g: #0E1116;
-  --p: #151A22;
-  --q: #1B212B;
-  --l: #2A3240;
-  --t: #E8ECF2;
-  --m: #98A2B3;
-  --a: #7AA2FF;
-  --a-text: #0B1020;
-  --r: #FF8A5B;
-  --danger: #F2777D;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+
+  /* Master Dark Palette (Default) */
+  --bg-main: #111113;
+  --surface-primary: #19191C;
+  --surface-secondary: #222225;
+  --surface-elevated: #29292D;
+  --text-primary: #F5F3F0;
+  --text-secondary: #A5A2A0;
+  --text-muted: #726F6D;
+  --border-subtle: #37373B;
+  --border-light: #4A4A50;
+  --accent-coral: #FF895F;
+  --accent-coral-subtle: #DB7653;
+  --accent-coral-soft: rgba(255, 137, 95, 0.12);
+  --accent-coral-glow: rgba(255, 137, 95, 0.22);
+  --accent-text: #111113;
+
+  /* Status Colors */
+  --risk-low: #5FD3A0;
+  --risk-moderate: #F2C14E;
+  --risk-high: #FF895F;
+  --risk-critical: #F2777D;
+
+  /* Product Theme Mapping */
+  --g: var(--bg-main);
+  --p: var(--surface-primary);
+  --q: var(--surface-secondary);
+  --l: var(--border-subtle);
+  --t: var(--text-primary);
+  --m: var(--text-secondary);
+  --a: var(--accent-coral);
+  --a-text: var(--accent-text);
+  --r: var(--accent-coral);
+  --danger: var(--risk-critical);
   --v: #B59BFF;
-  --neutral: #A8B0BE;
+  --neutral: var(--text-secondary);
   --missing: #D7A84D;
-  --ok: #5FD3A0;
-  --w: #F2C14E;
+  --ok: var(--risk-low);
+  --w: var(--risk-moderate);
 
   /* Backward compatibility aliases */
   --canvas: var(--g);
@@ -41,21 +65,44 @@
 
 :root[data-theme="light"],
 html[data-theme="light"] {
-  --g: #F4F6F8;
-  --p: #FFFFFF;
-  --q: #E9EDF2;
-  --l: #D3D8E0;
-  --t: #0F141C;
-  --m: #5B6675;
-  --a: #1A56DB;
-  --a-text: #FFFFFF;
-  --r: #D03B24;
-  --danger: #B4232F;
+  /* Master Light Palette */
+  --bg-main: #F7F5F0;
+  --surface-primary: #FFFFFF;
+  --surface-secondary: #EFECE6;
+  --surface-elevated: #FDFCFB;
+  --text-primary: #141416;
+  --text-secondary: #5C5955;
+  --text-muted: #8C8882;
+  --border-subtle: #DCD8D0;
+  --border-light: #C4BFB6;
+  --accent-coral: #E5673E;
+  --accent-coral-subtle: #DB7653;
+  --accent-coral-soft: rgba(229, 103, 62, 0.1);
+  --accent-coral-glow: rgba(229, 103, 62, 0.2);
+  --accent-text: #FFFFFF;
+
+  /* Status Colors */
+  --risk-low: #15803D;
+  --risk-moderate: #A16207;
+  --risk-high: #D03B24;
+  --risk-critical: #B4232F;
+
+  /* Product Theme Mapping */
+  --g: var(--bg-main);
+  --p: var(--surface-primary);
+  --q: var(--surface-secondary);
+  --l: var(--border-subtle);
+  --t: var(--text-primary);
+  --m: var(--text-secondary);
+  --a: var(--accent-coral);
+  --a-text: var(--accent-text);
+  --r: var(--accent-coral);
+  --danger: var(--risk-critical);
   --v: #7047C8;
-  --neutral: #5B6675;
+  --neutral: var(--text-secondary);
   --missing: #946200;
-  --ok: #15803D;
-  --w: #A16207;
+  --ok: var(--risk-low);
+  --w: var(--risk-moderate);
 
   /* Backward compatibility aliases */
   --canvas: var(--g);
@@ -94,8 +141,63 @@ html[data-theme="light"] {
   --color-ok: var(--ok);
   --color-w: var(--w);
 
-  --font-sans: "Segoe UI", Inter, -apple-system, BlinkMacSystemFont, Arial, sans-serif;
-  --font-mono: "Cascadia Code", Consolas, "SFMono-Regular", monospace;
+  --color-bg-main: var(--bg-main);
+  --color-surface-primary: var(--surface-primary);
+  --color-surface-secondary: var(--surface-secondary);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-light: var(--border-light);
+  --color-accent-coral: var(--accent-coral);
+  --color-accent-coral-subtle: var(--accent-coral-subtle);
+
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+}
+
+@keyframes flowDash {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes pulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 24px rgba(255, 137, 95, 0.25);
+    border-color: rgba(255, 137, 95, 0.7);
+  }
+  50% {
+    box-shadow: 0 0 40px rgba(255, 137, 95, 0.45);
+    border-color: rgba(255, 137, 95, 0.95);
+  }
+}
+
+@keyframes floatGentle {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.graph-edge-pulse {
+  animation: flowDash 2.4s linear infinite;
+}
+
+.glow-center-node {
+  animation: pulseGlow 4s ease-in-out infinite;
+}
+
+.annotation-handwritten {
+  font-family: var(--font-sans);
+  font-style: italic;
+  letter-spacing: -0.01em;
 }
 
 * {

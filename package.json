@@ -1,10 +1,10 @@
 {
-  "name": "inspectgraph",
+  "name": "impactgraph",
   "version": "0.1.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
     "test:grounding": "tsx src/scripts/test-grounding.ts",
