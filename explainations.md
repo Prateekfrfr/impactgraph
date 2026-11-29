@@ -224,8 +224,8 @@ server-side limits. Those are real limitations, not hidden guarantees.
 ## Setup and debugging
 
 Requirements are Node.js, npm, PostgreSQL with pgvector, a GitHub token, and a
-Gemini API key for embeddings and structured review generation. Copy
-`.env.example` to a local environment file and fill values.
+Gemini API key for embeddings and structured review generation. Create `.env`
+in the repository root and fill in the required values.
 
 ```powershell
 npm install

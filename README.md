@@ -79,7 +79,7 @@ Merge readiness includes severity counts and whether patch/source evidence is co
 
 Prerequisites: Node.js compatible with the installed Next.js version, PostgreSQL with pgvector, and (for enabled features) Google OAuth and Gemini credentials. Public GitHub API access works without a token at a lower rate limit.
 
-Create `.env.local` in the repository root:
+Create `.env` in the repository root:
 
 ```env
 DATABASE_URL=your-postgres-connection-string
