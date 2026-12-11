@@ -135,7 +135,7 @@ src/db/         Drizzle schema and database connection
 src/lib/        GitHub, ingestion, retrieval, AST, risk, auth, AI
 src/prompts/    Structured AI explanation prompt
 drizzle/        Additive SQL migrations
-docs/           Architecture, analysis, security, and interview notes
+docs/           Architecture, analysis, security, and release documentation
 ```
 
 ## Known limitations
@@ -162,6 +162,4 @@ Private GitHub access is limited to the configured server token; analysis is bou
 - [AI reasoning](docs/AI_REASONING.md)
 - [Security](docs/SECURITY.md)
 - [Architecture decisions](docs/DECISIONS.md)
-- [Interview preparation (46 questions)](docs/INTERVIEW_PREPARATION.md)
-- [Development log](docs/DEVELOPMENT_LOG.md)
 - [Changelog](docs/CHANGELOG.md)
