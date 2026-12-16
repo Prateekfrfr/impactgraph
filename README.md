@@ -21,9 +21,7 @@ Pull request diffs show edited lines, but consequences often appear in consumers
 | AI explanations | Optional Gemini explanation grounded to retrieved chunks; evidence ID validation; deterministic PR result can persist without AI. |
 | CI/CD integration | Not implemented. No check-run, workflow, or deployment status ingestion. |
 
-## Screenshots
 
-No product screenshots are currently checked into the repository. Capture these views after configuring a working local environment: authenticated dashboard, PR selection, report merge-readiness panel, dependency map, and detailed static finding. No placeholder images are presented as real product screens.
 
 ## How analysis works
 
